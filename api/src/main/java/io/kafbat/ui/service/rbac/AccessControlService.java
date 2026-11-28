@@ -20,6 +20,7 @@ import io.kafbat.ui.model.rbac.permission.ConnectorAction;
 import io.kafbat.ui.model.rbac.permission.ConsumerGroupAction;
 import io.kafbat.ui.model.rbac.permission.SchemaAction;
 import io.kafbat.ui.model.rbac.permission.TopicAction;
+import io.kafbat.ui.service.rbac.authzen.AuthZenAccessEvaluator;
 import io.kafbat.ui.service.rbac.extractor.CognitoAuthorityExtractor;
 import io.kafbat.ui.service.rbac.extractor.GithubAuthorityExtractor;
 import io.kafbat.ui.service.rbac.extractor.GoogleAuthorityExtractor;
@@ -30,12 +31,13 @@ import jakarta.annotation.PostConstruct;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.Getter;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -49,7 +51,6 @@ import org.springframework.util.Assert;
 import reactor.core.publisher.Mono;
 
 @Service
-@RequiredArgsConstructor
 @EnableConfigurationProperties(RoleBasedAccessControlProperties.class)
 @Slf4j
 public class AccessControlService {
@@ -58,15 +59,30 @@ public class AccessControlService {
 
   private final RoleBasedAccessControlProperties properties;
   private final Environment environment;
+  @Nullable
+  private final AuthZenAccessEvaluator authZen;
 
   @Getter
   private boolean rbacEnabled = false;
   @Getter
+  private boolean authZenEnabled = false;
+  @Getter
   private Set<ProviderAuthorityExtractor> oauthExtractors = Collections.emptySet();
 
+  public AccessControlService(RoleBasedAccessControlProperties properties,
+                              Environment environment,
+                              Optional<AuthZenAccessEvaluator> authZen) {
+    this.properties = properties;
+    this.environment = environment;
+    this.authZen = authZen.orElse(null);
+  }
 
   @PostConstruct
   public void init() {
+    if (authZen != null) {
+      initAuthZen();
+      return;
+    }
     if (CollectionUtils.isEmpty(properties.getRoles()) && properties.getDefaultRole() == null) {
       log.trace("No roles provided, disabling RBAC");
       return;
@@ -97,6 +113,17 @@ public class AccessControlService {
     }
   }
 
+  private void initAuthZen() {
+    var authType = environment.getProperty("auth.type");
+    if (StringUtils.isBlank(authType) || DISABLED.getValue().equalsIgnoreCase(authType)) {
+      throw new IllegalStateException("rbac.authzen requires authentication (auth.type must not be DISABLED)");
+    }
+    if (CollectionUtils.isNotEmpty(properties.getRoles()) || properties.getDefaultRole() != null) {
+      log.warn("rbac.roles / rbac.default-role are ignored because rbac.authzen.enabled=true");
+    }
+    authZenEnabled = true;
+  }
+
   public Mono<Void> validateAccess(AccessContext context) {
     return isAccessible(context)
         .flatMap(allowed -> allowed ? Mono.empty() : Mono.error(new AccessDeniedException(ACCESS_DENIED)))
@@ -104,6 +131,9 @@ public class AccessControlService {
   }
 
   private Mono<Boolean> isAccessible(AccessContext context) {
+    if (authZenEnabled) {
+      return authZen.isAccessible(context);
+    }
     if (!rbacEnabled) {
       return Mono.just(true);
     }
@@ -153,6 +183,9 @@ public class AccessControlService {
   }
 
   public Mono<Boolean> isClusterAccessible(ClusterDTO cluster) {
+    if (authZenEnabled) {
+      return authZen.isAccessible(AccessContext.builder().cluster(cluster.getName()).build());
+    }
     if (!rbacEnabled) {
       return Mono.just(true);
     }
@@ -160,20 +193,53 @@ public class AccessControlService {
   }
 
   public Mono<List<InternalTopic>> filterViewableTopics(List<InternalTopic> topics, String clusterName) {
+    return filterAccessible(topics, topic -> AccessContext.builder()
+        .cluster(clusterName)
+        .topicActions(topic.getName(), TopicAction.VIEW)
+        .build());
+  }
+
+  /**
+   * Bulk variant of the per-item checks: keeps the items whose context is accessible, preserving order.
+   * In AuthZEN mode the whole list is evaluated in a single PDP round trip; in YAML mode the user is resolved once.
+   */
+  public <T> Mono<List<T>> filterAccessible(List<T> items, Function<T, AccessContext> toContext) {
+    if (items.isEmpty()) {
+      return Mono.just(List.of());
+    }
+    if (authZenEnabled) {
+      return authZen.filter(items, toContext);
+    }
     if (!rbacEnabled) {
-      return Mono.just(topics);
+      return Mono.just(items);
     }
     return getUser()
-        .map(user -> topics.stream()
-            .filter(topic ->
-                isAccessible(
-                    user,
-                    AccessContext.builder()
-                        .cluster(clusterName)
-                        .topicActions(topic.getName(), TopicAction.VIEW)
-                        .build()
-                )
-            ).toList());
+        .map(user -> items.stream()
+            .filter(item -> isAccessible(user, toContext.apply(item)))
+            .toList())
+        .defaultIfEmpty(List.of());
+  }
+
+  public <T> Mono<List<T>> filterViewableConnects(List<T> connects,
+                                                  Function<T, String> connectName,
+                                                  String clusterName) {
+    if (connects.isEmpty()) {
+      return Mono.just(List.of());
+    }
+    if (authZenEnabled) {
+      return authZen.filter(connects, connect -> AccessContext.builder()
+          .cluster(clusterName)
+          .connectActions(connectName.apply(connect), ConnectAction.VIEW)
+          .build());
+    }
+    if (!rbacEnabled) {
+      return Mono.just(connects);
+    }
+    return getUser()
+        .map(user -> connects.stream()
+            .filter(connect -> isConnectAccessible(user, connectName.apply(connect), clusterName))
+            .toList())
+        .defaultIfEmpty(List.of());
   }
 
   public Mono<Boolean> isConsumerGroupAccessible(String groupId, String clusterName) {
@@ -199,26 +265,34 @@ public class AccessControlService {
   }
 
   public Mono<Boolean> isConnectAccessible(String connectName, String clusterName) {
+    if (authZenEnabled) {
+      return authZen.isAccessible(AccessContext.builder()
+          .cluster(clusterName)
+          .connectActions(connectName, ConnectAction.VIEW)
+          .build());
+    }
     if (!rbacEnabled) {
       return Mono.just(true);
     }
-    return getUser().map(user -> {
-      List<Permission> permissions = getUserPermissions(user, clusterName);
-      // Check direct connect VIEW permission
-      boolean hasConnectPermission = AccessContext.builder()
-          .cluster(clusterName)
-          .connectActions(connectName, ConnectAction.VIEW)
-          .build()
-          .isAccessible(permissions);
-      if (hasConnectPermission) {
-        return true;
-      }
-      // Also show connect if user has any connector VIEW permission for it
-      return permissions.stream()
-          .filter(p -> p.getResource() == Resource.CONNECTOR)
-          .filter(p -> p.getParsedActions().contains(ConnectorAction.VIEW))
-          .anyMatch(p -> connectorPermissionMatchesConnect(p.getValue(), connectName));
-    });
+    return getUser().map(user -> isConnectAccessible(user, connectName, clusterName));
+  }
+
+  private boolean isConnectAccessible(AuthenticatedUser user, String connectName, String clusterName) {
+    List<Permission> permissions = getUserPermissions(user, clusterName);
+    // Check direct connect VIEW permission
+    boolean hasConnectPermission = AccessContext.builder()
+        .cluster(clusterName)
+        .connectActions(connectName, ConnectAction.VIEW)
+        .build()
+        .isAccessible(permissions);
+    if (hasConnectPermission) {
+      return true;
+    }
+    // Also show connect if user has any connector VIEW permission for it
+    return permissions.stream()
+        .filter(p -> p.getResource() == Resource.CONNECTOR)
+        .filter(p -> p.getParsedActions().contains(ConnectorAction.VIEW))
+        .anyMatch(p -> connectorPermissionMatchesConnect(p.getValue(), connectName));
   }
 
   public Mono<Boolean> isConnectorAccessible(String connectName, String connectorName, String clusterName) {
@@ -238,6 +312,9 @@ public class AccessControlService {
   }
 
   public DefaultRole getDefaultRole() {
+    if (authZenEnabled) {
+      return null;
+    }
     return properties.getDefaultRole();
   }
 

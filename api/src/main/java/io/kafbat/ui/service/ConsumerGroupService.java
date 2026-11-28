@@ -16,6 +16,8 @@ import io.kafbat.ui.model.KafkaCluster;
 import io.kafbat.ui.model.ServerStatusDTO;
 import io.kafbat.ui.model.SortOrderDTO;
 import io.kafbat.ui.model.Statistics;
+import io.kafbat.ui.model.rbac.AccessContext;
+import io.kafbat.ui.model.rbac.permission.ConsumerGroupAction;
 import io.kafbat.ui.service.index.ConsumerGroupFilter;
 import io.kafbat.ui.service.metrics.scrape.ScrapedClusterState;
 import io.kafbat.ui.service.rbac.AccessControlService;
@@ -135,9 +137,10 @@ public class ConsumerGroupService {
         ac.listConsumerGroups()
             .map(listing -> filterGroups(listing, search, fts))
             .map(listing -> filterByState(listing, states))
-            .flatMapIterable(lst -> lst)
-            .filterWhen(cg -> accessControlService.isConsumerGroupAccessible(cg.groupId(), cluster.getName()))
-            .collectList()
+            .flatMap(lst -> accessControlService.filterAccessible(List.copyOf(lst), cg -> AccessContext.builder()
+                .cluster(cluster.getName())
+                .consumerGroupActions(cg.groupId(), ConsumerGroupAction.VIEW)
+                .build()))
             .flatMap(allGroups ->
                 loadSortedDescriptions(cluster, ac, allGroups, pageNum, perPage, orderBy, sortOrderDto)
                     .flatMap(descriptions -> getConsumerGroups(cluster, ac, descriptions)

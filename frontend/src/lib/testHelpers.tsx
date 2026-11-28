@@ -27,19 +27,26 @@ import {
   UseQueryResult,
   UseSuspenseQueryResult,
 } from '@tanstack/react-query';
+import { PermissionMode } from 'generated-sources';
 import { ConfirmContextProvider } from 'components/contexts/ConfirmContext';
 import ConfirmationModal from 'components/common/ConfirmationModal/ConfirmationModal';
 import { GlobalSettingsContext } from 'components/contexts/GlobalSettingsContext';
-import { UserInfoRolesAccessContext } from 'components/contexts/UserInfoRolesAccessContext';
+import {
+  UserInfoRolesAccessContext,
+  UserInfoType,
+} from 'components/contexts/UserInfoRolesAccessContext';
 
 import { RolesType, modifyRolesData } from './permissions';
 
+interface TestUserInfo {
+  roles?: RolesType;
+  rbacFlag: boolean;
+  permissionMode?: PermissionMode;
+}
+
 interface CustomRenderOptions extends Omit<RenderOptions, 'wrapper'> {
   initialEntries?: MemoryRouterProps['initialEntries'];
-  userInfo?: {
-    roles?: RolesType;
-    rbacFlag: boolean;
-  };
+  userInfo?: TestUserInfo;
   globalSettings?: {
     hasDynamicConfig: boolean;
   };
@@ -87,10 +94,11 @@ export const TestQueryClientProvider: FC<PropsWithChildren<unknown>> = ({
  * @description it will create a UserInfo Provider that will actually
  * disable the rbacFlag , to user if you can pass it as an argument
  * */
-const TestUserInfoProvider: FC<
-  PropsWithChildren<{ data?: { roles?: RolesType; rbacFlag: boolean } }>
-> = ({ children, data }) => {
-  const contextValue = useMemo(() => {
+const TestUserInfoProvider: FC<PropsWithChildren<{ data?: TestUserInfo }>> = ({
+  children,
+  data,
+}) => {
+  const contextValue = useMemo<UserInfoType>(() => {
     const roles = modifyRolesData(data?.roles);
 
     return {
@@ -99,6 +107,7 @@ const TestUserInfoProvider: FC<
         ? false
         : data?.rbacFlag),
       roles,
+      permissionMode: data?.permissionMode,
     };
   }, [data]);
 

@@ -14,7 +14,7 @@ import {
   clusterTopicStatisticsPath,
   getNonExactPath,
 } from 'lib/paths';
-import { CleanUpPolicy, Topic } from 'generated-sources';
+import { Action, CleanUpPolicy, ResourceType, Topic } from 'generated-sources';
 import { externalTopicPayload } from 'lib/fixtures/topics';
 import {
   useClearTopicMessages,
@@ -69,7 +69,11 @@ const topic: Topic = {
 const defaultPath = clusterTopicPath(mockClusterName, topic.name);
 
 describe('Details', () => {
-  const renderComponent = (isReadOnly = false, path = defaultPath) => {
+  const renderComponent = (
+    isReadOnly = false,
+    path = defaultPath,
+    userInfo: NonNullable<Parameters<typeof render>[1]>['userInfo'] = undefined
+  ) => {
     render(
       <ClusterContext.Provider
         value={{
@@ -85,7 +89,7 @@ describe('Details', () => {
           <Details />
         </WithRoute>
       </ClusterContext.Provider>,
-      { initialEntries: [path] }
+      { initialEntries: [path], userInfo }
     );
   };
 
@@ -222,6 +226,47 @@ describe('Details', () => {
       expect(
         screen.queryByText(/Are you sure want to recreate topic?/i)
       ).not.toBeInTheDocument();
+    });
+
+    describe('recreate topic permission', () => {
+      const renderWithTopicActions = (actions: Action[]) =>
+        renderComponent(false, defaultPath, {
+          rbacFlag: true,
+          roles: [
+            {
+              clusters: [mockClusterName],
+              resource: ResourceType.TOPIC,
+              value: topic.name,
+              actions,
+            },
+          ],
+        });
+
+      const openRecreateItem = async () => {
+        await userEvent.click(
+          screen.getByRole('button', { name: 'Dropdown Toggle' })
+        );
+        return screen.getByRole('menuitem', { name: /Recreate topic/i });
+      };
+
+      it('is enabled by the topic actions the server requires', async () => {
+        renderWithTopicActions([Action.VIEW, Action.CREATE, Action.DELETE]);
+
+        expect(await openRecreateItem()).not.toHaveAttribute('aria-disabled');
+      });
+
+      it('is disabled without deleting the topic', async () => {
+        renderWithTopicActions([
+          Action.VIEW,
+          Action.CREATE,
+          Action.MESSAGES_READ,
+        ]);
+
+        expect(await openRecreateItem()).toHaveAttribute(
+          'aria-disabled',
+          'true'
+        );
+      });
     });
   });
 

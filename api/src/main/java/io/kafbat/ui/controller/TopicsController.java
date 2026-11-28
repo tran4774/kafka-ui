@@ -442,11 +442,15 @@ public class TopicsController extends AbstractController implements TopicsApi, M
         .operationParams(topicName)
         .build();
 
-    Flux<FullConnectorInfoDTO> job = kafkaConnectService.getTopicConnectors(getCluster(clusterName), topicName)
-        .filterWhen(dto -> accessControlService.isConnectAccessible(dto.getConnect(), clusterName));
+    Mono<ResponseEntity<Flux<FullConnectorInfoDTO>>> job =
+        kafkaConnectService.getTopicConnectors(getCluster(clusterName), topicName)
+            .collectList()
+            .flatMap(connectors -> accessControlService.filterViewableConnects(
+                connectors, FullConnectorInfoDTO::getConnect, clusterName))
+            .map(connectors -> ResponseEntity.ok(Flux.fromIterable(connectors)));
 
     return validateAccess(context)
-        .then(Mono.just(ResponseEntity.ok(job)))
+        .then(job)
         .doOnEach(sig -> audit(context, sig));
   }
 }

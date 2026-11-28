@@ -15,9 +15,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.kafbat.ui.config.ClustersProperties;
+import io.kafbat.ui.config.auth.AuthenticatedUser;
 import io.kafbat.ui.model.KafkaCluster;
 import io.kafbat.ui.model.rbac.AccessContext;
 import io.kafbat.ui.service.ReactiveAdminClient;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -26,9 +28,18 @@ import org.apache.kafka.common.KafkaException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextImpl;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Signal;
+import reactor.util.context.Context;
 
 @SuppressWarnings("unchecked")
 class AuditServiceTest {
@@ -62,6 +73,38 @@ class AuditServiceTest {
     var th = new Exception("testError");
     auditService.audit(cxt, Signal.error(th));
     verify(auditWriter).write(any(), any(), eq(th));
+  }
+
+  @Test
+  void shouldFallbackToAuthenticationNameForJwtPrincipal() {
+    var jwt = Jwt.withTokenValue("token")
+        .header("alg", "RS256")
+        .subject("3f1c2b4e-1111-4222-8333-944455556666")
+        .claim("preferred_username", "alice")
+        .build();
+    var authentication = new JwtAuthenticationToken(jwt, List.of(), "alice");
+
+    assertThat(auditedUser(authentication).principal()).isEqualTo("alice");
+  }
+
+  @Test
+  void shouldKeepUnknownUserForAnonymousAuthentication() {
+    var anonymous = new AnonymousAuthenticationToken(
+        "key", "anonymousUser", AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS"));
+
+    assertThat(auditedUser(anonymous).principal()).isEqualTo("Unknown");
+  }
+
+  private static AuthenticatedUser auditedUser(Authentication authentication) {
+    var auditWriter = Mockito.mock(AuditWriter.class);
+    var auditService = new AuditService(Map.of("test", auditWriter));
+    var context = Context.of(SecurityContext.class, Mono.just(new SecurityContextImpl(authentication)));
+
+    auditService.audit(AccessContext.builder().cluster("test").build(), Signal.complete(context));
+
+    var user = ArgumentCaptor.forClass(AuthenticatedUser.class);
+    verify(auditWriter).write(any(), user.capture(), eq(null));
+    return user.getValue();
   }
 
   @SuppressWarnings("unchecked")

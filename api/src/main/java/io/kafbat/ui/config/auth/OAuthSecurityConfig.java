@@ -50,6 +50,7 @@ import org.springframework.security.oauth2.jwt.JwtClaimNames;
 import org.springframework.security.oauth2.jwt.JwtClaimValidator;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusReactiveJwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.ReactiveJwtAuthenticationConverterAdapter;
 import org.springframework.security.oauth2.server.resource.introspection.SpringReactiveOpaqueTokenIntrospector;
 import org.springframework.security.web.server.SecurityWebFilterChain;
 import org.springframework.security.web.server.authentication.logout.ServerLogoutSuccessHandler;
@@ -131,6 +132,10 @@ public class OAuthSecurityConfig extends AbstractAuthSecurityConfig {
         if (accessControlService.isRbacEnabled()) {
           j.jwtAuthenticationConverter(
               new RbacReactiveJwtAuthenticationConverter(accessControlService, resourceServer.getJwt()));
+        } else if (accessControlService.isAuthZenEnabled()) {
+          // honour principal/authorities claim settings: the principal name becomes the AuthZEN subject id
+          j.jwtAuthenticationConverter(new ReactiveJwtAuthenticationConverterAdapter(
+              JwtAuthenticationConverters.fromProperties(resourceServer.getJwt())));
         }
       }));
     } else if (hasOpaqueTokenResourceServer()) {

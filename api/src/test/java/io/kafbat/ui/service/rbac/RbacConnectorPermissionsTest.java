@@ -14,6 +14,7 @@ import io.kafbat.ui.model.rbac.permission.ConnectAction;
 import io.kafbat.ui.model.rbac.permission.ConnectorAction;
 import io.kafbat.ui.model.rbac.provider.Provider;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -69,7 +70,7 @@ class RbacConnectorPermissionsTest {
     RoleBasedAccessControlProperties properties = mock();
     when(properties.getRoles()).thenReturn(roles);
 
-    accessControlService = new AccessControlService(properties, environment);
+    accessControlService = new AccessControlService(properties, environment, Optional.empty());
     accessControlService.init();
 
     when(securityContext.getAuthentication()).thenReturn(authentication);

@@ -172,7 +172,7 @@ const Topic: React.FC = () => {
             danger
             permission={{
               resource: ResourceType.TOPIC,
-              action: [Action.MESSAGES_READ, Action.CREATE, Action.DELETE],
+              action: [Action.VIEW, Action.CREATE, Action.DELETE],
               value: topicName,
             }}
           >

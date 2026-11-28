@@ -3,18 +3,17 @@ import React, {
   type PropsWithChildren,
   Suspense,
   useEffect,
-  useMemo,
+  useRef,
 } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { matchPath, useLocation, useNavigate } from 'react-router-dom';
 import NavBar from 'components/NavBar/NavBar';
 import * as S from 'components/PageContainer/PageContainer.styled';
 import Nav from 'components/Nav/Nav';
 import useBoolean from 'lib/hooks/useBoolean';
-import { clusterNewConfigPath } from 'lib/paths';
+import { clusterNewConfigPath, getNonExactPath } from 'lib/paths';
 import { GlobalSettingsContext } from 'components/contexts/GlobalSettingsContext';
 import { useClusters } from 'lib/hooks/api/clusters';
-import { ResourceType } from 'generated-sources';
-import { useGetUserInfo } from 'lib/hooks/api/roles';
+import { useApplicationConfigPermission } from 'lib/hooks/useApplicationConfigPermission';
 import { useScreenSize } from 'lib/hooks/useScreenSize';
 import PageLoader from 'components/common/PageLoader/PageLoader';
 
@@ -29,25 +28,30 @@ const PageContainer: FC<PropsWithChildren> = ({ children }) => {
   const appInfo = React.useContext(GlobalSettingsContext);
   const location = useLocation();
   const navigate = useNavigate();
-  const { data: authInfo } = useGetUserInfo();
 
   useEffect(() => {
     if (!isLarge) closeSidebar();
   }, [location.key, isLarge]);
 
-  const hasApplicationPermissions = useMemo(() => {
-    if (!authInfo?.rbacEnabled) return true;
-    return !!authInfo?.userInfo?.permissions.some(
-      (permission) => permission.resource === ResourceType.APPLICATIONCONFIG
-    );
-  }, [authInfo]);
+  const hasApplicationPermissions = useApplicationConfigPermission({
+    enabled: appInfo.hasDynamicConfig,
+  });
+
+  // without clusters the new cluster config page opens, once only
+  const redirectedToNewConfig = useRef(false);
 
   useEffect(() => {
+    if (redirectedToNewConfig.current) return;
     if (!appInfo.hasDynamicConfig) return;
     if (clusters?.data?.length !== 0) return;
+    // in EVALUATE mode the decision arrives after the clusters
     if (!hasApplicationPermissions) return;
+    redirectedToNewConfig.current = true;
+    if (matchPath(getNonExactPath(clusterNewConfigPath), location.pathname)) {
+      return;
+    }
     navigate(clusterNewConfigPath);
-  }, [clusters?.data, appInfo.hasDynamicConfig]);
+  }, [clusters?.data, appInfo.hasDynamicConfig, hasApplicationPermissions]);
 
   return (
     <>

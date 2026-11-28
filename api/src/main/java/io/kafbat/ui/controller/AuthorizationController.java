@@ -1,21 +1,32 @@
 package io.kafbat.ui.controller;
 
 import io.kafbat.ui.api.AuthorizationApi;
+import io.kafbat.ui.exception.ValidationException;
 import io.kafbat.ui.model.ActionDTO;
 import io.kafbat.ui.model.AuthenticationInfoDTO;
 import io.kafbat.ui.model.KafkaCluster;
+import io.kafbat.ui.model.PermissionCheckDTO;
+import io.kafbat.ui.model.PermissionEvaluationRequestDTO;
+import io.kafbat.ui.model.PermissionEvaluationResponseDTO;
+import io.kafbat.ui.model.PermissionModeDTO;
 import io.kafbat.ui.model.ResourceTypeDTO;
 import io.kafbat.ui.model.UserInfoDTO;
 import io.kafbat.ui.model.UserPermissionDTO;
+import io.kafbat.ui.model.rbac.AccessContext;
 import io.kafbat.ui.model.rbac.Permission;
 import io.kafbat.ui.service.ClustersStorage;
 import io.kafbat.ui.service.rbac.AccessControlService;
+import io.kafbat.ui.service.rbac.PermissionCheckMapper;
 import jakarta.annotation.Nullable;
 import java.security.Principal;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -30,8 +41,12 @@ import reactor.core.publisher.Mono;
 @Slf4j
 public class AuthorizationController implements AuthorizationApi {
 
+  // bounds the PDP calls one request can cause; the UI sends at most 200 checks per request
+  private static final int MAX_PERMISSION_CHECKS = 200;
+
   private final AccessControlService accessControlService;
   private final ClustersStorage clustersStorage;
+  private final PermissionCheckMapper permissionCheckMapper;
 
   public Mono<ResponseEntity<AuthenticationInfoDTO>> getUserAuthInfo(ServerWebExchange exchange) {
     List<UserPermissionDTO> defaultRolePermissions = accessControlService.getDefaultRole() != null
@@ -56,8 +71,11 @@ public class AuthorizationController implements AuthorizationApi {
         .map(SecurityContext::getAuthentication)
         .map(Principal::getName);
 
+    // AuthZEN: permissions can't be listed up front, the UI asks evaluatePermissions per check instead
+    boolean authZen = accessControlService.isAuthZenEnabled();
     var builder = new AuthenticationInfoDTO()
-        .rbacEnabled(accessControlService.isRbacEnabled());
+        .rbacEnabled(accessControlService.isRbacEnabled() || authZen)
+        .permissionMode(authZen ? PermissionModeDTO.EVALUATE : PermissionModeDTO.LIST);
 
     return userName
         .zipWith(permissions)
@@ -66,6 +84,30 @@ public class AuthorizationController implements AuthorizationApi {
         )
         .switchIfEmpty(Mono.just(builder))
         .map(ResponseEntity::ok);
+  }
+
+  @Override
+  public Mono<ResponseEntity<PermissionEvaluationResponseDTO>> evaluatePermissions(
+      Mono<PermissionEvaluationRequestDTO> request, ServerWebExchange exchange) {
+    return request.flatMap(body -> {
+      List<PermissionCheckDTO> checks = Optional.ofNullable(body.getChecks()).orElse(List.of());
+      if (checks.size() > MAX_PERMISSION_CHECKS) {
+        return Mono.error(new ValidationException(
+            "At most %d permission checks per request".formatted(MAX_PERMISSION_CHECKS)));
+      }
+      List<Optional<AccessContext>> contexts = checks.stream().map(permissionCheckMapper::toAccessContext).toList();
+      // evaluate the indices of the valid checks in one go; invalid checks are denied
+      List<Integer> valid = IntStream.range(0, contexts.size())
+          .filter(i -> contexts.get(i).isPresent())
+          .boxed()
+          .toList();
+      return accessControlService.filterAccessible(valid, i -> contexts.get(i).orElseThrow())
+          .map(permitted -> {
+            Set<Integer> allowed = new HashSet<>(permitted);
+            List<Boolean> decisions = IntStream.range(0, checks.size()).mapToObj(allowed::contains).toList();
+            return ResponseEntity.ok(new PermissionEvaluationResponseDTO().decisions(decisions));
+          });
+    });
   }
 
   private List<UserPermissionDTO> mapPermissions(List<Permission> permissions, List<String> clusters) {
