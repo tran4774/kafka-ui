@@ -77,6 +77,14 @@ public class AccessControlService {
     this.authZen = authZen.orElse(null);
   }
 
+  /**
+   * Whether permissions are enforced at all, by YAML roles or by an AuthZEN PDP. {@link #isRbacEnabled()} stays about
+   * YAML roles only: it selects the YAML role mappers of the OAuth2 and LDAP logins.
+   */
+  public boolean isAccessControlEnabled() {
+    return rbacEnabled || authZenEnabled;
+  }
+
   @PostConstruct
   public void init() {
     if (authZen != null) {

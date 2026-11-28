@@ -116,6 +116,7 @@ class AccessControlServiceAuthZenTest {
 
     assertThat(service.isRbacEnabled()).isFalse();
     assertThat(service.isAuthZenEnabled()).isTrue();
+    assertThat(service.isAccessControlEnabled()).isTrue();
     assertThat(service.getOauthExtractors()).isEmpty();
 
     List<ILoggingEvent> warnings = logAppender.list.stream()
@@ -215,6 +216,7 @@ class AccessControlServiceAuthZenTest {
 
     assertThat(service.isAuthZenEnabled()).isFalse();
     assertThat(service.isRbacEnabled()).isTrue();
+    assertThat(service.isAccessControlEnabled()).isTrue();
     assertThat(service.getRoles()).hasSize(1);
     assertThat(logAppender.list).noneMatch(event -> YAML_IGNORED_WARNING.equals(event.getFormattedMessage()));
   }
@@ -227,6 +229,7 @@ class AccessControlServiceAuthZenTest {
 
     assertThat(service.isAuthZenEnabled()).isFalse();
     assertThat(service.isRbacEnabled()).isFalse();
+    assertThat(service.isAccessControlEnabled()).isFalse();
     StepVerifier.create(service.validateAccess(deleteTopicContext())).verifyComplete();
   }
 

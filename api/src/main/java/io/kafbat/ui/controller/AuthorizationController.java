@@ -72,10 +72,9 @@ public class AuthorizationController implements AuthorizationApi {
         .map(Principal::getName);
 
     // AuthZEN: permissions can't be listed up front, the UI asks evaluatePermissions per check instead
-    boolean authZen = accessControlService.isAuthZenEnabled();
     var builder = new AuthenticationInfoDTO()
-        .rbacEnabled(accessControlService.isRbacEnabled() || authZen)
-        .permissionMode(authZen ? PermissionModeDTO.EVALUATE : PermissionModeDTO.LIST);
+        .rbacEnabled(accessControlService.isAccessControlEnabled())
+        .permissionMode(accessControlService.isAuthZenEnabled() ? PermissionModeDTO.EVALUATE : PermissionModeDTO.LIST);
 
     return userName
         .zipWith(permissions)
