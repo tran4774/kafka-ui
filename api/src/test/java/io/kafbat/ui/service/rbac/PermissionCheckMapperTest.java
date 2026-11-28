@@ -73,7 +73,7 @@ class PermissionCheckMapperTest {
   @DisplayName("mapping: a valid check becomes the access context of the matching operation")
   void shouldMapValidCheckToOperationContext(ResourceTypeDTO type, ActionDTO action, String value,
                                              Resource expectedType, String expectedName, Object expectedAction) {
-    AccessContext ctx = mapper.toAccessContext(check("local", type, action, value)).orElseThrow();
+    AccessContext ctx = mapper.toAccessContext(check("local", type, action, value));
 
     assertThat(ctx.cluster()).isEqualTo("local");
     assertThat(ctx.accessedResources()).singleElement().satisfies(access -> {
@@ -87,7 +87,7 @@ class PermissionCheckMapperTest {
   @DisplayName("mapping: a connector value is split into connect and connector at the first slash")
   void shouldSplitConnectorValue() {
     AccessContext ctx = mapper.toAccessContext(
-        check("local", ResourceTypeDTO.CONNECTOR, ActionDTO.OPERATE, "con/c1/x")).orElseThrow();
+        check("local", ResourceTypeDTO.CONNECTOR, ActionDTO.OPERATE, "con/c1/x"));
 
     assertThat(ctx.accessedResources()).singleElement().satisfies(access -> {
       assertThat(access.resourceType()).isEqualTo(Resource.CONNECTOR);
@@ -100,7 +100,7 @@ class PermissionCheckMapperTest {
   @DisplayName("EV-14: RESTART is the OPERATE alias of CONNECT")
   void shouldMapRestartAliasForConnect() {
     AccessContext ctx = mapper.toAccessContext(
-        check("local", ResourceTypeDTO.CONNECT, ActionDTO.RESTART, "con")).orElseThrow();
+        check("local", ResourceTypeDTO.CONNECT, ActionDTO.RESTART, "con"));
 
     assertThat(actionsOf(ctx.accessedResources().getFirst())).containsExactly(ConnectAction.OPERATE);
   }
@@ -109,7 +109,7 @@ class PermissionCheckMapperTest {
   @DisplayName("EV-10: global compatibility change ignores any value")
   void shouldMapGlobalCompatibilityWithoutValue() {
     AccessContext ctx = mapper.toAccessContext(
-        check("local", ResourceTypeDTO.SCHEMA, ActionDTO.MODIFY_GLOBAL_COMPATIBILITY, "subj")).orElseThrow();
+        check("local", ResourceTypeDTO.SCHEMA, ActionDTO.MODIFY_GLOBAL_COMPATIBILITY, "subj"));
 
     assertThat(ctx.accessedResources()).singleElement().satisfies(access -> {
       assertThat(access.resourceId()).isNull();
@@ -121,7 +121,7 @@ class PermissionCheckMapperTest {
   @DisplayName("EV-11: application config ignores the cluster")
   void shouldIgnoreClusterForApplicationConfig() {
     AccessContext ctx = mapper.toAccessContext(
-        check("whatever", ResourceTypeDTO.APPLICATIONCONFIG, ActionDTO.EDIT, "x")).orElseThrow();
+        check("whatever", ResourceTypeDTO.APPLICATIONCONFIG, ActionDTO.EDIT, "x"));
 
     assertThat(ctx.cluster()).isNull();
     assertThat(ctx.accessedResources()).singleElement().satisfies(access ->
@@ -132,7 +132,7 @@ class PermissionCheckMapperTest {
   @DisplayName("EV-12: a blank value is a resource-type wide check")
   void shouldTreatBlankValueAsAbsent() {
     AccessContext ctx = mapper.toAccessContext(
-        check("local", ResourceTypeDTO.TOPIC, ActionDTO.CREATE, "  ")).orElseThrow();
+        check("local", ResourceTypeDTO.TOPIC, ActionDTO.CREATE, "  "));
 
     assertThat(ctx.accessedResources().getFirst().resourceId()).isNull();
   }
@@ -161,7 +161,7 @@ class PermissionCheckMapperTest {
   @DisplayName("EV-16: a value of 512 characters is still a check")
   void shouldAcceptValueAtLengthLimit() {
     AccessContext ctx = mapper.toAccessContext(
-        check("local", ResourceTypeDTO.TOPIC, ActionDTO.VIEW, "t".repeat(512))).orElseThrow();
+        check("local", ResourceTypeDTO.TOPIC, ActionDTO.VIEW, "t".repeat(512)));
 
     assertThat(ctx.accessedResources().getFirst().resourceId()).isEqualTo("t".repeat(512));
   }
@@ -170,13 +170,13 @@ class PermissionCheckMapperTest {
   @MethodSource("invalidChecks")
   @DisplayName("EV-06: an invalid check maps to nothing (denied)")
   void shouldRejectInvalidCheck(String reason, PermissionCheckDTO check) {
-    assertThat(mapper.toAccessContext(check)).isEmpty();
+    assertThat(mapper.toAccessContext(check)).isNull();
   }
 
   @Test
   @DisplayName("EV-06: a null element maps to nothing (denied)")
   void shouldRejectNullCheck() {
-    assertThat(mapper.toAccessContext(null)).isEmpty();
+    assertThat(mapper.toAccessContext(null)).isNull();
   }
 
   private static List<PermissibleAction> actionsOf(AccessContext.ResourceAccess access) {

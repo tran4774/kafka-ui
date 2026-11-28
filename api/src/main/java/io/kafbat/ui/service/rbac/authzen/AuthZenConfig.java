@@ -5,9 +5,9 @@ import io.kafbat.ui.util.DynamicConfigOperations;
 import jakarta.annotation.Nullable;
 import java.net.URI;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
-import java.util.TreeSet;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -85,14 +85,15 @@ public class AuthZenConfig {
     if (!"oauth2".equals(authType) || oauth == null) {
       return List.of(authType);
     }
-    List<String> providers = new ArrayList<>(new TreeSet<>(oauth.getClient().keySet()));
+    List<String> providers = new ArrayList<>(oauth.getClient().keySet());
+    providers.sort(null); // natural order: a stable startup message
     var resourceServer = oauth.getResourceServer();
     // same rule as OAuthSecurityConfig: a resource server needs a JWK set URI or an introspection URI
     if (resourceServer != null && (resourceServer.getJwt().getJwkSetUri() != null
         || resourceServer.getOpaquetoken().getIntrospectionUri() != null)) {
       providers.add(AuthZenSubjectResolver.BEARER_PROVIDER);
     }
-    return providers;
+    return Collections.unmodifiableList(providers);
   }
 
   /**

@@ -7,6 +7,7 @@ import jakarta.annotation.Nullable;
 import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -37,16 +38,15 @@ public class AuthZenClient {
   private final WebClient webClient;
   private final URI evaluationUri;
   private final URI evaluationsUri;
-  private final boolean batchEnabled;
-  private final int batchSize;
+  // checks per PDP call: one when batching is off
+  private final int chunkSize;
   private final int concurrency;
   private final Duration timeout;
 
   public AuthZenClient(AuthZenProperties props) {
     this.evaluationUri = endpoint(props.getUrl(), props.getEvaluationPath());
     this.evaluationsUri = endpoint(props.getUrl(), props.getEvaluationsPath());
-    this.batchEnabled = props.getBatch().isEnabled();
-    this.batchSize = Math.max(1, props.getBatch().getSize());
+    this.chunkSize = props.getBatch().isEnabled() ? Math.max(1, props.getBatch().getSize()) : 1;
     this.concurrency = Math.max(1, props.getBatch().getConcurrency());
     this.timeout = props.getTimeout();
     this.webClient = buildWebClient(props);
@@ -59,7 +59,10 @@ public class AuthZenClient {
    */
   public Mono<List<Boolean>> evaluate(AuthZenModel.Subject subject, List<Check> checks) {
     if (checks.isEmpty()) {
-      return Mono.just(List.of());
+      return Mono.just(Collections.emptyList());
+    }
+    if (checks.size() <= chunkSize) {
+      return evaluateChunk(subject, checks);
     }
     return Flux.fromIterable(chunks(checks))
         .flatMapSequential(chunk -> evaluateChunk(subject, chunk), concurrency)
@@ -67,11 +70,11 @@ public class AuthZenClient {
         .map(AuthZenClient::flatten);
   }
 
+  // views, not copies: the checks are only read while the calls run
   private List<List<Check>> chunks(List<Check> checks) {
-    int size = batchEnabled ? batchSize : 1;
-    List<List<Check>> chunks = new ArrayList<>((checks.size() + size - 1) / size);
-    for (int from = 0; from < checks.size(); from += size) {
-      chunks.add(List.copyOf(checks.subList(from, Math.min(from + size, checks.size()))));
+    List<List<Check>> chunks = new ArrayList<>();
+    for (int from = 0; from < checks.size(); from += chunkSize) {
+      chunks.add(checks.subList(from, Math.min(from + chunkSize, checks.size())));
     }
     return chunks;
   }
@@ -155,7 +158,7 @@ public class AuthZenClient {
       log.warn("AuthZEN PDP returned {} non-boolean decision(s), treated as deny: requestId={}, items={}",
           nonBoolean, call.requestId(), call.items());
     }
-    return List.copyOf(decisions);
+    return Collections.unmodifiableList(decisions);
   }
 
   private static AuthZenPdpException failure(Call call, Throwable error) {
@@ -176,7 +179,7 @@ public class AuthZenClient {
   private static List<Boolean> flatten(List<List<Boolean>> chunks) {
     List<Boolean> all = new ArrayList<>();
     chunks.forEach(all::addAll);
-    return List.copyOf(all);
+    return Collections.unmodifiableList(all);
   }
 
   private static WebClient buildWebClient(AuthZenProperties props) {

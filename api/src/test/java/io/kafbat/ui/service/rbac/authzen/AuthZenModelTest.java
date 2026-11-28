@@ -188,12 +188,10 @@ class AuthZenModelTest {
     var check = new Check(new AuthZenModel.Resource("topic", "local/orders", Map.of("cluster", "local")),
         new AuthZenModel.Action("view"));
 
-    DecisionKey key = DecisionKey.of(subject, check);
+    DecisionKey key = new DecisionKey(subject, check);
 
     assertThat(key.subject()).isEqualTo(subject);
-    assertThat(key.resource()).isEqualTo(check.resource());
-    assertThat(key.action()).isEqualTo(check.action());
-    assertThat(key.check()).isEqualTo(check);
+    assertThat(key.check()).isSameAs(check);
   }
 
   @Test
@@ -201,8 +199,8 @@ class AuthZenModelTest {
   void shouldDifferDecisionKeyWhenSubjectIdDiffers() {
     var check = sampleCheck();
 
-    var alice = DecisionKey.of(new AuthZenModel.Subject("user", "alice", Map.of()), check);
-    var bob = DecisionKey.of(new AuthZenModel.Subject("user", "bob", Map.of()), check);
+    var alice = new DecisionKey(new AuthZenModel.Subject("user", "alice", Map.of()), check);
+    var bob = new DecisionKey(new AuthZenModel.Subject("user", "bob", Map.of()), check);
 
     assertThat(alice).isNotEqualTo(bob);
   }
@@ -212,11 +210,11 @@ class AuthZenModelTest {
   void shouldDifferDecisionKeyWhenSubjectPropertiesDiffer() {
     var check = sampleCheck();
 
-    var admin = DecisionKey.of(
+    var admin = new DecisionKey(
         new AuthZenModel.Subject("user", "alice", Map.of("authorities", List.of("admin"))), check);
-    var viewer = DecisionKey.of(
+    var viewer = new DecisionKey(
         new AuthZenModel.Subject("user", "alice", Map.of("authorities", List.of("viewer"))), check);
-    var none = DecisionKey.of(new AuthZenModel.Subject("user", "alice", Map.of()), check);
+    var none = new DecisionKey(new AuthZenModel.Subject("user", "alice", Map.of()), check);
 
     assertThat(admin).isNotEqualTo(viewer).isNotEqualTo(none);
     assertThat(viewer).isNotEqualTo(none);
@@ -224,8 +222,8 @@ class AuthZenModelTest {
 
   @Test
   void shouldHaveEqualDecisionKeysForEqualInputs() {
-    var key1 = DecisionKey.of(new AuthZenModel.Subject("user", "alice", Map.of("email", "a@x")), sampleCheck());
-    var key2 = DecisionKey.of(new AuthZenModel.Subject("user", "alice", Map.of("email", "a@x")), sampleCheck());
+    var key1 = new DecisionKey(new AuthZenModel.Subject("user", "alice", Map.of("email", "a@x")), sampleCheck());
+    var key2 = new DecisionKey(new AuthZenModel.Subject("user", "alice", Map.of("email", "a@x")), sampleCheck());
 
     assertThat(key1).isEqualTo(key2).hasSameHashCodeAs(key2);
   }
@@ -237,9 +235,9 @@ class AuthZenModelTest {
     var otherAction = new Check(base.resource(), new AuthZenModel.Action("edit"));
     var otherResource = new Check(new AuthZenModel.Resource("topic", "local/other", Map.of()), base.action());
 
-    assertThat(DecisionKey.of(subject, base))
-        .isNotEqualTo(DecisionKey.of(subject, otherAction))
-        .isNotEqualTo(DecisionKey.of(subject, otherResource));
+    assertThat(new DecisionKey(subject, base))
+        .isNotEqualTo(new DecisionKey(subject, otherAction))
+        .isNotEqualTo(new DecisionKey(subject, otherResource));
   }
 
   @Test

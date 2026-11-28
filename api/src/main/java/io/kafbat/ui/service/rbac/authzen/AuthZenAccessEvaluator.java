@@ -8,8 +8,8 @@ import jakarta.annotation.Nullable;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -17,7 +17,6 @@ import java.util.Set;
 import java.util.concurrent.CompletionException;
 import java.util.function.Function;
 import lombok.extern.slf4j.Slf4j;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
@@ -81,11 +80,11 @@ public class AuthZenAccessEvaluator {
    */
   public <T> Mono<List<T>> filter(List<T> items, Function<T, AccessContext> toContext) {
     if (items.isEmpty()) {
-      return Mono.just(List.of());
+      return Mono.just(Collections.emptyList());
     }
     return subjectResolver.resolve()
         .flatMap(subject -> filterFor(subject, items, toContext))
-        .defaultIfEmpty(List.of());
+        .defaultIfEmpty(Collections.emptyList());
   }
 
   private <T> Mono<List<T>> filterFor(AuthZenModel.Subject subject, List<T> items,
@@ -93,27 +92,31 @@ public class AuthZenAccessEvaluator {
     List<List<DecisionKey>> keysPerItem = new ArrayList<>(items.size());
     Set<DecisionKey> distinctKeys = new LinkedHashSet<>();
     for (T item : items) {
-      List<DecisionKey> keys = mapper.toChecks(toContext.apply(item)).stream()
-          .map(check -> DecisionKey.of(subject, check))
-          .toList();
+      List<Check> checks = mapper.toChecks(toContext.apply(item));
+      List<DecisionKey> keys = new ArrayList<>(checks.size());
+      for (Check check : checks) {
+        DecisionKey key = new DecisionKey(subject, check);
+        keys.add(key);
+        distinctKeys.add(key);
+      }
       keysPerItem.add(keys);
-      distinctKeys.addAll(keys);
     }
     log.debug("AuthZEN evaluation: items={}, distinctChecks={}", items.size(), distinctKeys.size());
     if (distinctKeys.isEmpty()) {
-      return Mono.just(List.of());
+      return Mono.just(Collections.emptyList());
     }
-    return decide(distinctKeys).map(decisions -> permitted(items, keysPerItem, decisions));
+    return decide(subject, distinctKeys).map(decisions -> permitted(items, keysPerItem, decisions));
   }
 
   /**
-   * One decision for each of the keys; errors with {@link AuthZenPdpException} when any is unavailable.
+   * One decision for each of the keys of the subject; errors with {@link AuthZenPdpException} when any is
+   * unavailable.
    */
-  private Mono<Map<DecisionKey, Boolean>> decide(Set<DecisionKey> keys) {
+  private Mono<Map<DecisionKey, Boolean>> decide(AuthZenModel.Subject subject, Set<DecisionKey> keys) {
     Mono<Map<DecisionKey, Boolean>> decisions = cache == null
-        ? load(keys)
+        ? load(subject, keys)
         // suppressCancel: a subscriber that goes away must not cancel a load other subscribers are waiting for
-        : Mono.fromFuture(() -> cache.getAll(keys, (missing, executor) -> load(missing).toFuture()), true);
+        : Mono.fromFuture(() -> cache.getAll(keys, (missing, executor) -> load(subject, missing).toFuture()), true);
     return decisions
         .onErrorMap(AuthZenAccessEvaluator::asPdpFailure)
         .flatMap(loaded -> {
@@ -129,46 +132,56 @@ public class AuthZenAccessEvaluator {
   }
 
   /**
-   * Asks the PDP for the keys. The subject comes from the keys, never from the reactive context: the load can be
-   * shared between subscribers (and run on another thread) through the cache. The timeout bounds the whole load, not
-   * only each PDP call: a large list takes several batched calls.
+   * Asks the PDP for the keys, which all hold the given subject. The load can be shared between subscribers (and run
+   * on another thread) through the cache, so it never reads the reactive context. The timeout bounds the whole load,
+   * not only each PDP call: a large list takes several batched calls.
    */
-  private Mono<Map<DecisionKey, Boolean>> load(Collection<? extends DecisionKey> keys) {
-    Map<AuthZenModel.Subject, List<DecisionKey>> keysBySubject = new LinkedHashMap<>();
-    keys.forEach(key -> keysBySubject.computeIfAbsent(key.subject(), subject -> new ArrayList<>()).add(key));
-    return Flux.fromIterable(keysBySubject.entrySet())
-        .concatMap(entry -> evaluate(entry.getKey(), entry.getValue()))
-        .<Map<DecisionKey, Boolean>>collect(HashMap::new, Map::putAll)
+  private Mono<Map<DecisionKey, Boolean>> load(AuthZenModel.Subject subject, Collection<? extends DecisionKey> keys) {
+    // one pass fixes the order the decisions come back in
+    List<DecisionKey> ordered = new ArrayList<>(keys.size());
+    List<Check> checks = new ArrayList<>(keys.size());
+    for (DecisionKey key : keys) {
+      ordered.add(key);
+      checks.add(key.check());
+    }
+    return client.evaluate(subject, checks)
+        .map(results -> byKey(ordered, results))
         .timeout(timeout);
   }
 
-  private Mono<Map<DecisionKey, Boolean>> evaluate(AuthZenModel.Subject subject, List<DecisionKey> keys) {
-    List<Check> checks = keys.stream().map(DecisionKey::check).toList();
-    return client.evaluate(subject, checks).map(results -> {
-      Map<DecisionKey, Boolean> decisions = new HashMap<>();
-      for (int i = 0; i < Math.min(keys.size(), results.size()); i++) {
-        Boolean decision = results.get(i);
-        if (decision != null) {
-          decisions.put(keys.get(i), decision);
-        }
+  private static Map<DecisionKey, Boolean> byKey(List<DecisionKey> keys, List<Boolean> results) {
+    int size = Math.min(keys.size(), results.size());
+    Map<DecisionKey, Boolean> decisions = HashMap.newHashMap(keys.size());
+    for (int i = 0; i < size; i++) {
+      Boolean decision = results.get(i);
+      if (decision != null) {
+        decisions.put(keys.get(i), decision);
       }
-      return decisions;
-    });
+    }
+    return decisions;
   }
 
   /**
-   * An item is permitted when it has at least one check and all of its checks are permitted.
+   * The items whose checks are all permitted, in their original order. An item without checks is not permitted.
    */
   private static <T> List<T> permitted(List<T> items, List<List<DecisionKey>> keysPerItem,
                                        Map<DecisionKey, Boolean> decisions) {
-    List<T> permitted = new ArrayList<>();
+    List<T> permitted = new ArrayList<>(items.size());
     for (int i = 0; i < items.size(); i++) {
-      List<DecisionKey> keys = keysPerItem.get(i);
-      if (!keys.isEmpty() && keys.stream().allMatch(key -> Boolean.TRUE.equals(decisions.get(key)))) {
+      if (allPermitted(keysPerItem.get(i), decisions)) {
         permitted.add(items.get(i));
       }
     }
-    return permitted;
+    return Collections.unmodifiableList(permitted);
+  }
+
+  private static boolean allPermitted(List<DecisionKey> keys, Map<DecisionKey, Boolean> decisions) {
+    for (DecisionKey key : keys) {
+      if (!Boolean.TRUE.equals(decisions.get(key))) {
+        return false;
+      }
+    }
+    return !keys.isEmpty();
   }
 
   private static AuthZenPdpException asPdpFailure(Throwable error) {

@@ -149,13 +149,14 @@ public class KafkaConnectController extends AbstractController implements KafkaC
         ? maybeComparator
         : maybeComparator.map(Comparator::reversed);
 
+    Comparator<FullConnectorInfoDTO> order = comparator.orElse(null);
     return kafkaConnectService.getAllConnectors(getCluster(clusterName), search, fts)
         .collectList()
         .flatMap(connectors -> accessControlService.filterAccessible(connectors, dto -> AccessContext.builder()
             .cluster(clusterName)
             .connectorActions(dto.getConnect(), dto.getName(), ConnectorAction.VIEW)
             .build()))
-        .map(connectors -> comparator.map(c -> connectors.stream().sorted(c).toList()).orElse(connectors))
+        .map(connectors -> order == null ? connectors : connectors.stream().sorted(order).toList())
         .map(connectors -> ResponseEntity.ok(Flux.fromIterable(connectors)))
         .doOnEach(sig -> audit(context, sig));
   }

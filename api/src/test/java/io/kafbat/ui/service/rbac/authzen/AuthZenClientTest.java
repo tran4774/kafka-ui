@@ -291,7 +291,7 @@ class AuthZenClientTest {
     pdp.enqueue(jsonResponse("{\"decision\":true}"));
     pdp.enqueue(jsonResponse("{\"decision\":false}"));
     AuthZenProperties props = props();
-    props.getHeaders().put("X-Api-Key", "k");
+    props.setHeaders(Map.of("X-Api-Key", "k"));
     props.setOauth2(oauth("client-secret-value"));
     AuthZenClient client = new AuthZenClient(props);
 
@@ -678,7 +678,7 @@ class AuthZenClientTest {
           ? new MockResponse().setResponseCode(500)
           : jsonResponse("{\"evaluations\":[{\"decision\":true},{\"decision\":false}]}")));
       AuthZenProperties props = props();
-      props.getHeaders().put("X-Api-Key", headerValue);
+      props.setHeaders(Map.of("X-Api-Key", headerValue));
       props.setOauth2(oauth(clientSecret));
       AuthZenClient client = new AuthZenClient(props);
       AuthZenModel.Subject subject = new AuthZenModel.Subject("user", "alice",

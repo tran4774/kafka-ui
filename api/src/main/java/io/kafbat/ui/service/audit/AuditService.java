@@ -13,6 +13,7 @@ import jakarta.annotation.Nullable;
 import java.io.Closeable;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -221,7 +222,7 @@ public class AuditService implements Closeable {
     } else if (!(authentication instanceof AnonymousAuthenticationToken)
         && StringUtils.hasText(authentication.getName())) {
       // e.g. a JWT bearer token, whose principal is the Jwt itself
-      return new AuthenticatedUser(authentication.getName(), Set.of());
+      return new AuthenticatedUser(authentication.getName(), Collections.emptySet());
     } else {
       if (principal != null) {
         log.trace("Principal type: [{}]", principal.getClass().getName());

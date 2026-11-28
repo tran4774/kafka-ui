@@ -19,13 +19,11 @@ import io.kafbat.ui.service.rbac.AccessControlService;
 import io.kafbat.ui.service.rbac.PermissionCheckMapper;
 import jakarta.annotation.Nullable;
 import java.security.Principal;
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
-import java.util.Set;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -89,21 +87,23 @@ public class AuthorizationController implements AuthorizationApi {
   public Mono<ResponseEntity<PermissionEvaluationResponseDTO>> evaluatePermissions(
       Mono<PermissionEvaluationRequestDTO> request, ServerWebExchange exchange) {
     return request.flatMap(body -> {
-      List<PermissionCheckDTO> checks = Optional.ofNullable(body.getChecks()).orElse(List.of());
+      List<PermissionCheckDTO> checks = Objects.requireNonNullElse(body.getChecks(), Collections.emptyList());
       if (checks.size() > MAX_PERMISSION_CHECKS) {
         return Mono.error(new ValidationException(
             "At most %d permission checks per request".formatted(MAX_PERMISSION_CHECKS)));
       }
-      List<Optional<AccessContext>> contexts = checks.stream().map(permissionCheckMapper::toAccessContext).toList();
-      // evaluate the indices of the valid checks in one go; invalid checks are denied
+      // null for a check that describes no operation: it is denied
+      List<AccessContext> contexts = checks.stream().map(permissionCheckMapper::toAccessContext).toList();
+      // evaluate the indices of the valid checks in one go
       List<Integer> valid = IntStream.range(0, contexts.size())
-          .filter(i -> contexts.get(i).isPresent())
+          .filter(i -> contexts.get(i) != null)
           .boxed()
           .toList();
-      return accessControlService.filterAccessible(valid, i -> contexts.get(i).orElseThrow())
+      return accessControlService.filterAccessible(valid, contexts::get)
           .map(permitted -> {
-            Set<Integer> allowed = new HashSet<>(permitted);
-            List<Boolean> decisions = IntStream.range(0, checks.size()).mapToObj(allowed::contains).toList();
+            BitSet allowed = new BitSet(checks.size());
+            permitted.forEach(allowed::set);
+            List<Boolean> decisions = IntStream.range(0, checks.size()).mapToObj(allowed::get).toList();
             return ResponseEntity.ok(new PermissionEvaluationResponseDTO().decisions(decisions));
           });
     });

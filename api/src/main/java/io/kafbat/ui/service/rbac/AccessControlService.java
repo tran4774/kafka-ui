@@ -213,7 +213,7 @@ public class AccessControlService {
    */
   public <T> Mono<List<T>> filterAccessible(List<T> items, Function<T, AccessContext> toContext) {
     if (items.isEmpty()) {
-      return Mono.just(List.of());
+      return Mono.just(Collections.emptyList());
     }
     if (authZenEnabled) {
       return authZen.filter(items, toContext);
@@ -225,14 +225,14 @@ public class AccessControlService {
         .map(user -> items.stream()
             .filter(item -> isAccessible(user, toContext.apply(item)))
             .toList())
-        .defaultIfEmpty(List.of());
+        .defaultIfEmpty(Collections.emptyList());
   }
 
   public <T> Mono<List<T>> filterViewableConnects(List<T> connects,
                                                   Function<T, String> connectName,
                                                   String clusterName) {
     if (connects.isEmpty()) {
-      return Mono.just(List.of());
+      return Mono.just(Collections.emptyList());
     }
     if (authZenEnabled) {
       return authZen.filter(connects, connect -> AccessContext.builder()
@@ -247,7 +247,7 @@ public class AccessControlService {
         .map(user -> connects.stream()
             .filter(connect -> isConnectAccessible(user, connectName.apply(connect), clusterName))
             .toList())
-        .defaultIfEmpty(List.of());
+        .defaultIfEmpty(Collections.emptyList());
   }
 
   public Mono<Boolean> isConsumerGroupAccessible(String groupId, String clusterName) {

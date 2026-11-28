@@ -5,8 +5,7 @@ import jakarta.annotation.Nullable;
 import jakarta.annotation.PostConstruct;
 import java.net.URI;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import lombok.AccessLevel;
@@ -47,7 +46,7 @@ public class AuthZenProperties {
   ClustersProperties.OauthConfig oauth2;
 
   @ToString.Exclude
-  Map<String, String> headers = new HashMap<>();
+  Map<String, String> headers = Collections.emptyMap();
 
   @Nullable
   ClustersProperties.TruststoreConfig truststore;
@@ -70,7 +69,7 @@ public class AuthZenProperties {
   @Data
   public static class Subject {
     String type = "user";
-    List<String> claims = new ArrayList<>();
+    List<String> claims = Collections.emptyList();
     /**
      * Whether the subject id is {@code <provider>:<name>} instead of the bare user name. May stay unset only when
      * users log in through a single provider; see {@link AuthZenSubjectResolver}.

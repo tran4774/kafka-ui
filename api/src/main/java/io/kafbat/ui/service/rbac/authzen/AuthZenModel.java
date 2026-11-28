@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.Nullable;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -68,16 +69,33 @@ public final class AuthZenModel {
     return decision != null && decision.isBoolean() && decision.booleanValue();
   }
 
+  /**
+   * An immutable map without null keys and values. A map without nulls is passed to {@link Map#copyOf}, which returns
+   * an already immutable one ({@code Map.of(...)}) as is instead of copying it.
+   */
   private static Map<String, Object> immutableWithoutNulls(@Nullable Map<String, Object> source) {
     if (source == null || source.isEmpty()) {
-      return Map.of();
+      return Collections.emptyMap();
     }
-    Map<String, Object> filtered = new HashMap<>();
+    if (!hasNulls(source)) {
+      return Map.copyOf(source);
+    }
+    Map<String, Object> filtered = HashMap.newHashMap(source.size());
     source.forEach((key, value) -> {
       if (key != null && value != null) {
         filtered.put(key, value);
       }
     });
-    return Map.copyOf(filtered);
+    return filtered.isEmpty() ? Collections.emptyMap() : Map.copyOf(filtered);
+  }
+
+  // iterates instead of containsKey(null)/containsValue(null): immutable maps reject null lookups
+  private static boolean hasNulls(Map<String, Object> map) {
+    for (Map.Entry<String, Object> entry : map.entrySet()) {
+      if (entry.getKey() == null || entry.getValue() == null) {
+        return true;
+      }
+    }
+    return false;
   }
 }

@@ -20,7 +20,6 @@ import io.kafbat.ui.model.rbac.permission.TopicAction;
 import io.kafbat.ui.service.ClustersStorage;
 import jakarta.annotation.Nullable;
 import java.util.List;
-import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
@@ -28,7 +27,7 @@ import org.springframework.stereotype.Component;
 /**
  * Turns a permission check of the web UI (cluster, resource type, action, optional resource name) into the
  * {@link AccessContext} the corresponding operation is authorized with. A check that cannot describe a real operation
- * maps to {@link Optional#empty()}, which callers treat as denied.
+ * maps to null, which callers treat as denied.
  */
 @Component
 @RequiredArgsConstructor
@@ -42,29 +41,31 @@ public class PermissionCheckMapper {
 
   private final ClustersStorage clustersStorage;
 
-  public Optional<AccessContext> toAccessContext(@Nullable PermissionCheckDTO check) {
+  @Nullable
+  public AccessContext toAccessContext(@Nullable PermissionCheckDTO check) {
     if (check == null || check.getResource() == null || check.getAction() == null) {
-      return Optional.empty();
+      return null;
     }
     Resource resource = Resource.fromString(check.getResource().getValue());
     PermissibleAction action = resource == null ? null : parseAction(resource, check.getAction());
     if (action == null) {
-      return Optional.empty();
+      return null;
     }
     AccessContextBuilder builder = AccessContext.builder();
     if (resource != Resource.APPLICATIONCONFIG) {
       String cluster = check.getClusterName();
       // a cluster that does not exist cannot be operated on; also keeps junk names away from the PDP and its cache
       if (StringUtils.isBlank(cluster) || clustersStorage.getClusterByName(cluster).isEmpty()) {
-        return Optional.empty();
+        return null;
       }
       builder.cluster(cluster);
     }
     String value = StringUtils.isBlank(check.getValue()) ? null : check.getValue();
     if (value != null && value.length() > MAX_VALUE_LENGTH) {
-      return Optional.empty();
+      return null;
     }
-    return withResource(builder, action, value).map(AccessContextBuilder::build);
+    AccessContextBuilder withResource = withResource(builder, action, value);
+    return withResource == null ? null : withResource.build();
   }
 
   /**
@@ -84,35 +85,36 @@ public class PermissionCheckMapper {
     }
   }
 
-  private static Optional<AccessContextBuilder> withResource(AccessContextBuilder builder, PermissibleAction action,
-                                                             @Nullable String value) {
+  @Nullable
+  private static AccessContextBuilder withResource(AccessContextBuilder builder, PermissibleAction action,
+                                                   @Nullable String value) {
     return switch (action) {
-      case ApplicationConfigAction a -> Optional.of(builder.applicationConfigActions(a));
-      case ClusterConfigAction a -> Optional.of(builder.clusterConfigActions(a));
-      case TopicAction a -> Optional.of(builder.topicActions(value, a));
-      case ConsumerGroupAction a -> Optional.of(builder.consumerGroupActions(value, a));
+      case ApplicationConfigAction a -> builder.applicationConfigActions(a);
+      case ClusterConfigAction a -> builder.clusterConfigActions(a);
+      case TopicAction a -> builder.topicActions(value, a);
+      case ConsumerGroupAction a -> builder.consumerGroupActions(value, a);
       // the global compatibility change never names a subject, see SchemasController
-      case SchemaAction a when a == SchemaAction.MODIFY_GLOBAL_COMPATIBILITY ->
-          Optional.of(builder.schemaGlobalCompatChange());
-      case SchemaAction a -> Optional.of(builder.schemaActions(value, a));
-      case ConnectAction a -> Optional.of(builder.connectActions(value, a));
+      case SchemaAction a when a == SchemaAction.MODIFY_GLOBAL_COMPATIBILITY -> builder.schemaGlobalCompatChange();
+      case SchemaAction a -> builder.schemaActions(value, a);
+      case ConnectAction a -> builder.connectActions(value, a);
       case ConnectorAction a -> connector(builder, value, a);
-      case KsqlAction a -> Optional.of(builder.ksqlActions(a));
-      case AclAction a -> Optional.of(builder.aclActions(a));
-      case AuditAction a -> Optional.of(builder.auditActions(a));
-      case ClientQuotaAction a -> Optional.of(builder.clientQuotaActions(a));
+      case KsqlAction a -> builder.ksqlActions(a);
+      case AclAction a -> builder.aclActions(a);
+      case AuditAction a -> builder.auditActions(a);
+      case ClientQuotaAction a -> builder.clientQuotaActions(a);
     };
   }
 
   /**
    * Connector checks name {@code connect/connector}; the connect part is everything before the first slash.
    */
-  private static Optional<AccessContextBuilder> connector(AccessContextBuilder builder, @Nullable String value,
-                                                          ConnectorAction action) {
+  @Nullable
+  private static AccessContextBuilder connector(AccessContextBuilder builder, @Nullable String value,
+                                                ConnectorAction action) {
     int slash = value == null ? -1 : value.indexOf(ConnectorAction.CONNECTOR_RESOURCE_DELIMITER);
     if (slash <= 0 || slash == value.length() - 1) {
-      return Optional.empty();
+      return null;
     }
-    return Optional.of(builder.connectorActions(value.substring(0, slash), value.substring(slash + 1), action));
+    return builder.connectorActions(value.substring(0, slash), value.substring(slash + 1), action);
   }
 }

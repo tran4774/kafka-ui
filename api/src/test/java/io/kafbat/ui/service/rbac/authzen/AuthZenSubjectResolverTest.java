@@ -7,7 +7,6 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
@@ -82,10 +81,10 @@ class AuthZenSubjectResolverTest {
   @Test
   @DisplayName("SUB-01")
   void shouldResolveOidcUser() {
-    Optional<AuthZenModel.Subject> subject =
+    AuthZenModel.Subject subject =
         resolverWithClaims("email").fromAuthentication(oidcAuthentication());
 
-    assertThat(subject).contains(
+    assertThat(subject).isEqualTo(
         new AuthZenModel.Subject("user", "alice", Map.of("email", "alice@example.com")));
   }
 
@@ -95,10 +94,10 @@ class AuthZenSubjectResolverTest {
     AuthZenProperties.Subject config = new AuthZenProperties.Subject();
     config.setType("service");
 
-    Optional<AuthZenModel.Subject> subject =
+    AuthZenModel.Subject subject =
         new AuthZenSubjectResolver(config, "oauth2").fromAuthentication(oidcAuthentication());
 
-    assertThat(subject).contains(new AuthZenModel.Subject("service", "alice", Map.of()));
+    assertThat(subject).isEqualTo(new AuthZenModel.Subject("service", "alice", Map.of()));
   }
 
   @Test
@@ -110,9 +109,9 @@ class AuthZenSubjectResolverTest {
 
     AuthZenSubjectResolver resolver = resolver(true, "oauth2", "provider");
 
-    assertThat(resolver.fromAuthentication(githubLogin)).contains(
+    assertThat(resolver.fromAuthentication(githubLogin)).isEqualTo(
         new AuthZenModel.Subject("user", "github:alice", Map.of("provider", "github")));
-    assertThat(resolver.fromAuthentication(oidcAuthentication())).contains(
+    assertThat(resolver.fromAuthentication(oidcAuthentication())).isEqualTo(
         new AuthZenModel.Subject("user", "keycloak:alice", Map.of("provider", "keycloak")));
   }
 
@@ -124,9 +123,9 @@ class AuthZenSubjectResolverTest {
 
     AuthZenSubjectResolver resolver = resolver(true, "oauth2");
 
-    assertThat(resolver.fromAuthentication(jwtAuth)).hasValueSatisfying(
+    assertThat(resolver.fromAuthentication(jwtAuth)).satisfies(
         s -> assertThat(s.id()).isEqualTo("bearer:alice"));
-    assertThat(resolver.fromAuthentication(opaqueAuth)).hasValueSatisfying(
+    assertThat(resolver.fromAuthentication(opaqueAuth)).satisfies(
         s -> assertThat(s.id()).isEqualTo("bearer:u1"));
   }
 
@@ -135,9 +134,9 @@ class AuthZenSubjectResolverTest {
   void shouldUseAuthTypeAsProviderOfOtherLogins() {
     var ldapAuth = UsernamePasswordAuthenticationToken.authenticated("alice", "n/a", List.of());
 
-    assertThat(resolver(null, "ldap", "provider").fromAuthentication(ldapAuth)).contains(
+    assertThat(resolver(null, "ldap", "provider").fromAuthentication(ldapAuth)).isEqualTo(
         new AuthZenModel.Subject("user", "alice", Map.of("provider", "ldap")));
-    assertThat(resolver(true, "ldap").fromAuthentication(ldapAuth)).contains(
+    assertThat(resolver(true, "ldap").fromAuthentication(ldapAuth)).isEqualTo(
         new AuthZenModel.Subject("user", "ldap:alice", Map.of()));
   }
 
@@ -146,9 +145,9 @@ class AuthZenSubjectResolverTest {
   void shouldKeepPlainNamesWithoutProviderPrefix() {
     var jwtAuth = new JwtAuthenticationToken(jwt(), List.of(), "alice");
 
-    assertThat(resolver(null, "oauth2").fromAuthentication(oidcAuthentication())).contains(
+    assertThat(resolver(null, "oauth2").fromAuthentication(oidcAuthentication())).isEqualTo(
         new AuthZenModel.Subject("user", "alice", Map.of()));
-    assertThat(resolver(false, "oauth2").fromAuthentication(jwtAuth)).contains(
+    assertThat(resolver(false, "oauth2").fromAuthentication(jwtAuth)).isEqualTo(
         new AuthZenModel.Subject("user", "alice", Map.of()));
   }
 
@@ -159,7 +158,7 @@ class AuthZenSubjectResolverTest {
         .claim("provider", "forged").build();
 
     assertThat(resolver(null, "oauth2", "provider").fromAuthentication(new JwtAuthenticationToken(jwt, List.of())))
-        .contains(new AuthZenModel.Subject("user", "alice", Map.of("provider", "bearer")));
+        .isEqualTo(new AuthZenModel.Subject("user", "alice", Map.of("provider", "bearer")));
   }
 
   @Test
@@ -171,9 +170,9 @@ class AuthZenSubjectResolverTest {
     var withDefaultName = new JwtAuthenticationToken(jwt, List.of());
 
     AuthZenSubjectResolver resolver = resolverWithClaims("email");
-    assertThat(resolver.fromAuthentication(withPrincipalClaim)).contains(
+    assertThat(resolver.fromAuthentication(withPrincipalClaim)).isEqualTo(
         new AuthZenModel.Subject("user", "alice", Map.of("email", "alice@example.com")));
-    assertThat(resolver.fromAuthentication(withDefaultName)).hasValueSatisfying(
+    assertThat(resolver.fromAuthentication(withDefaultName)).satisfies(
         s -> assertThat(s.id()).isEqualTo(SUBJECT_UUID));
   }
 
@@ -186,10 +185,10 @@ class AuthZenSubjectResolverTest {
 
     AuthZenSubjectResolver resolver = resolverWithClaims("authorities", "email");
 
-    assertThat(resolver.fromAuthentication(jwtAuth)).contains(new AuthZenModel.Subject(
+    assertThat(resolver.fromAuthentication(jwtAuth)).isEqualTo(new AuthZenModel.Subject(
         "user", "alice", Map.of("authorities", List.of("kafka-admin"), "email", "alice@example.com")));
     // SUB-05: email is not available on a username/password principal and is omitted
-    assertThat(resolver.fromAuthentication(formAuth)).contains(
+    assertThat(resolver.fromAuthentication(formAuth)).isEqualTo(
         new AuthZenModel.Subject("user", "bob", Map.of("authorities", List.of("g1", "g2"))));
   }
 
@@ -199,7 +198,7 @@ class AuthZenSubjectResolverTest {
     var auth = UsernamePasswordAuthenticationToken.authenticated("bob", "n/a", List.of());
 
     assertThat(resolverWithClaims("authorities").fromAuthentication(auth))
-        .contains(new AuthZenModel.Subject("user", "bob", Map.of()));
+        .isEqualTo(new AuthZenModel.Subject("user", "bob", Map.of()));
   }
 
   @Test
@@ -209,7 +208,7 @@ class AuthZenSubjectResolverTest {
         "bob", "n/a", AuthorityUtils.createAuthorityList("g1"));
 
     assertThat(resolverWithClaims("email").fromAuthentication(auth))
-        .contains(new AuthZenModel.Subject("user", "bob", Map.of()));
+        .isEqualTo(new AuthZenModel.Subject("user", "bob", Map.of()));
   }
 
   @Test
@@ -220,10 +219,10 @@ class AuthZenSubjectResolverTest {
 
     AuthZenSubjectResolver resolver = resolverWithClaims("email");
 
-    assertThat(resolver.fromAuthentication(withSub)).contains(
+    assertThat(resolver.fromAuthentication(withSub)).isEqualTo(
         new AuthZenModel.Subject("user", "u1", Map.of("email", "u1@example.com")));
     assertThat(withoutSub.getName()).isNullOrEmpty();
-    assertThat(resolver.fromAuthentication(withoutSub)).isEmpty();
+    assertThat(resolver.fromAuthentication(withoutSub)).isNull();
   }
 
   @Test
@@ -235,10 +234,10 @@ class AuthZenSubjectResolverTest {
 
     AuthZenSubjectResolver resolver = resolverWithClaims("authorities");
 
-    assertThat(resolver.fromAuthentication(null)).isEmpty();
-    assertThat(resolver.fromAuthentication(anonymous)).isEmpty();
+    assertThat(resolver.fromAuthentication(null)).isNull();
+    assertThat(resolver.fromAuthentication(anonymous)).isNull();
     assertThat(notAuthenticated.isAuthenticated()).isFalse();
-    assertThat(resolver.fromAuthentication(notAuthenticated)).isEmpty();
+    assertThat(resolver.fromAuthentication(notAuthenticated)).isNull();
   }
 
   @Test
@@ -246,7 +245,7 @@ class AuthZenSubjectResolverTest {
   void shouldBeEmptyForBlankName() {
     var blankName = UsernamePasswordAuthenticationToken.authenticated("  ", "n/a", List.of());
 
-    assertThat(resolverWithClaims().fromAuthentication(blankName)).isEmpty();
+    assertThat(resolverWithClaims().fromAuthentication(blankName)).isNull();
   }
 
   @Test
@@ -260,10 +259,10 @@ class AuthZenSubjectResolverTest {
     var user = new DefaultOAuth2User(AuthorityUtils.createAuthorityList("ROLE_USER"), attributes, "preferred_username");
     var auth = new OAuth2AuthenticationToken(user, user.getAuthorities(), "keycloak");
 
-    Optional<AuthZenModel.Subject> subject =
+    AuthZenModel.Subject subject =
         resolverWithClaims("middle_name", "groups", "address", "missing").fromAuthentication(auth);
 
-    assertThat(subject).hasValueSatisfying(s -> assertThat(s.properties())
+    assertThat(subject).satisfies(s -> assertThat(s.properties())
         .containsOnlyKeys("groups", "address")
         .containsEntry("groups", List.of("a", "b"))
         .containsEntry("address", Map.of("city", "Hanoi")));
@@ -274,7 +273,7 @@ class AuthZenSubjectResolverTest {
     var auth = UsernamePasswordAuthenticationToken.authenticated("bob", "n/a", List.of());
 
     assertThat(resolverWithClaims("email", "sub").fromAuthentication(auth))
-        .contains(new AuthZenModel.Subject("user", "bob", Map.of()));
+        .isEqualTo(new AuthZenModel.Subject("user", "bob", Map.of()));
   }
 
   @Test
@@ -322,9 +321,9 @@ class AuthZenSubjectResolverTest {
 
     AuthZenSubjectResolver resolver = resolverWithClaims("authorities");
 
-    assertThat(resolver.fromAuthentication(jwtAuth)).contains(
+    assertThat(resolver.fromAuthentication(jwtAuth)).isEqualTo(
         new AuthZenModel.Subject("user", "alice", Map.of("authorities", List.of("kafka-admin"))));
-    assertThat(resolver.fromAuthentication(onlyFactor)).contains(
+    assertThat(resolver.fromAuthentication(onlyFactor)).isEqualTo(
         new AuthZenModel.Subject("user", "alice", Map.of()));
   }
 }

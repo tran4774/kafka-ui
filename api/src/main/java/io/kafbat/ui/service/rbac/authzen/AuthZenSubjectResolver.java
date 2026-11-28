@@ -1,11 +1,11 @@
 package io.kafbat.ui.service.rbac.authzen;
 
 import jakarta.annotation.Nullable;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
@@ -50,7 +50,8 @@ public class AuthZenSubjectResolver {
    */
   public AuthZenSubjectResolver(AuthZenProperties.Subject subject, String defaultProvider) {
     this.type = subject.getType();
-    this.claims = subject.getClaims() == null ? List.of() : List.copyOf(subject.getClaims());
+    List<String> configured = subject.getClaims();
+    this.claims = configured == null || configured.isEmpty() ? Collections.emptyList() : List.copyOf(configured);
     this.providerPrefix = Boolean.TRUE.equals(subject.getProviderPrefix());
     this.defaultProvider = defaultProvider;
   }
@@ -61,20 +62,24 @@ public class AuthZenSubjectResolver {
   public Mono<AuthZenModel.Subject> resolve() {
     return ReactiveSecurityContextHolder.getContext()
         .mapNotNull(SecurityContext::getAuthentication)
-        .flatMap(auth -> Mono.justOrEmpty(fromAuthentication(auth)));
+        .mapNotNull(this::fromAuthentication);
   }
 
-  public Optional<AuthZenModel.Subject> fromAuthentication(@Nullable Authentication auth) {
+  /**
+   * The subject of the authentication, or null when nobody is authenticated.
+   */
+  @Nullable
+  public AuthZenModel.Subject fromAuthentication(@Nullable Authentication auth) {
     if (auth == null || auth instanceof AnonymousAuthenticationToken || !auth.isAuthenticated()) {
-      return Optional.empty();
+      return null;
     }
     String name = auth.getName();
     if (name == null || name.isBlank()) {
-      return Optional.empty();
+      return null;
     }
     String provider = providerOf(auth);
     String id = providerPrefix ? provider + ":" + name : name;
-    return Optional.of(new AuthZenModel.Subject(type, id, properties(auth, provider)));
+    return new AuthZenModel.Subject(type, id, properties(auth, provider));
   }
 
   private String providerOf(Authentication auth) {
@@ -89,10 +94,10 @@ public class AuthZenSubjectResolver {
 
   private Map<String, Object> properties(Authentication auth, String provider) {
     if (claims.isEmpty()) {
-      return Map.of();
+      return Collections.emptyMap();
     }
     Map<String, Object> attributes = attributesOf(auth);
-    Map<String, Object> properties = new HashMap<>();
+    Map<String, Object> properties = HashMap.newHashMap(claims.size());
     for (String claim : claims) {
       if (claim == null || claim.isBlank()) {
         continue;
@@ -137,6 +142,6 @@ public class AuthZenSubjectResolver {
     if (auth.getPrincipal() instanceof OAuth2AuthenticatedPrincipal principal) {
       return principal.getAttributes();
     }
-    return Map.of();
+    return Collections.emptyMap();
   }
 }

@@ -143,26 +143,28 @@ public final class ResourceIdTemplate {
   public String render(String type, @Nullable String cluster, @Nullable String name) {
     Objects.requireNonNull(type, "type");
     int size = tokens.size();
-    List<StringBuilder> parts = new ArrayList<>(size);
-    for (Token token : tokens) {
-      String text = token.isLiteral() ? token.literal() : valueOf(token.placeholder(), type, cluster, name);
-      parts.add(new StringBuilder(text));
+    String[] parts = new String[size];
+    for (int i = 0; i < size; i++) {
+      Token token = tokens.get(i);
+      parts[i] = token.isLiteral() ? token.literal() : valueOf(token.placeholder(), type, cluster, name);
     }
     for (int i = 0; i < size; i++) {
-      if (tokens.get(i).isLiteral() || !parts.get(i).isEmpty()) {
+      if (tokens.get(i).isLiteral() || !parts[i].isEmpty()) {
         continue;
       }
-      StringBuilder before = i > 0 && tokens.get(i - 1).isLiteral() ? parts.get(i - 1) : null;
-      StringBuilder after = i + 1 < size && tokens.get(i + 1).isLiteral() ? parts.get(i + 1) : null;
-      if (before != null && !before.isEmpty()) {
-        before.setLength(before.length() - 1);
-      } else if (after != null && !after.isEmpty()) {
-        after.deleteCharAt(0);
+      // drop the separator of the empty placeholder: the end of the literal before it, else the start of the one after
+      if (isNonEmptyLiteral(i - 1, parts)) {
+        parts[i - 1] = parts[i - 1].substring(0, parts[i - 1].length() - 1);
+      } else if (isNonEmptyLiteral(i + 1, parts)) {
+        parts[i + 1] = parts[i + 1].substring(1);
       }
     }
-    StringBuilder result = new StringBuilder();
-    parts.forEach(result::append);
-    return result.isEmpty() ? type : result.toString();
+    String id = String.join("", parts);
+    return id.isEmpty() ? type : id;
+  }
+
+  private boolean isNonEmptyLiteral(int index, String[] parts) {
+    return index >= 0 && index < parts.length && tokens.get(index).isLiteral() && !parts[index].isEmpty();
   }
 
   private static String valueOf(Placeholder placeholder, String type, @Nullable String cluster,

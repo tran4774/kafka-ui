@@ -23,6 +23,7 @@ import io.kafbat.ui.model.rbac.permission.TopicAction;
 import io.kafbat.ui.service.ConsumerGroupService;
 import io.kafbat.ui.service.OffsetsResetService;
 import io.kafbat.ui.service.mcp.McpTool;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -159,14 +160,12 @@ public class ConsumerGroupsController extends AbstractController implements Cons
     Mono<ResponseEntity<Flux<ConsumerGroupDTO>>> job =
         consumerGroupService.getConsumerGroupsForTopic(getCluster(clusterName), topicName)
             // an unknown topic has no consumer groups (empty list, not 404)
-            .defaultIfEmpty(List.of())
+            .defaultIfEmpty(Collections.emptyList())
             .flatMap(groups -> accessControlService.filterAccessible(groups, cg -> AccessContext.builder()
                 .cluster(clusterName)
                 .consumerGroupActions(cg.getGroupId(), VIEW)
                 .build()))
-            .map(groups -> groups.stream().map(ConsumerGroupMapper::toDto).toList())
-            .map(Flux::fromIterable)
-            .map(ResponseEntity::ok);
+            .map(groups -> ResponseEntity.ok(Flux.fromIterable(groups).map(ConsumerGroupMapper::toDto)));
 
     return validateAccess(context)
         .then(job)
