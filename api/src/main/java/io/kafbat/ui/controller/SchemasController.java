@@ -234,9 +234,10 @@ public class SchemasController extends AbstractController implements SchemasApi,
 
     return schemaRegistryService
         .getAllSubjectNames(getCluster(clusterName))
-        .flatMapIterable(l -> l)
-        .filterWhen(schema -> accessControlService.isSchemaAccessible(schema, clusterName))
-        .collectList()
+        .flatMap(subjects -> accessControlService.filterAccessible(subjects, subject -> AccessContext.builder()
+            .cluster(clusterName)
+            .schemaActions(subject, SchemaAction.VIEW)
+            .build()))
         .flatMap(subjects -> {
           int pageSize = perPage != null && perPage > 0 ? perPage : DEFAULT_PAGE_SIZE;
           int subjectToSkip = ((pageNum != null && pageNum > 0 ? pageNum : 1) - 1) * pageSize;

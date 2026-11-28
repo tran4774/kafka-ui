@@ -48,11 +48,10 @@ public class KafkaConnectController extends AbstractController implements KafkaC
                                                             Boolean withStats,
                                                             ServerWebExchange exchange) {
 
-    Flux<ConnectDTO> availableConnects = kafkaConnectService.getConnects(
-        getCluster(clusterName), withStats != null ? withStats : false
-        ).filterWhen(dto -> accessControlService.isConnectAccessible(dto, clusterName));
-
-    return Mono.just(ResponseEntity.ok(availableConnects));
+    return kafkaConnectService.getConnects(getCluster(clusterName), withStats != null ? withStats : false)
+        .collectList()
+        .flatMap(connects -> accessControlService.filterViewableConnects(connects, ConnectDTO::getName, clusterName))
+        .map(connects -> ResponseEntity.ok(Flux.fromIterable(connects)));
   }
 
   @Override
@@ -150,12 +149,15 @@ public class KafkaConnectController extends AbstractController implements KafkaC
         ? maybeComparator
         : maybeComparator.map(Comparator::reversed);
 
-    Flux<FullConnectorInfoDTO> connectors = kafkaConnectService.getAllConnectors(getCluster(clusterName), search, fts)
-        .filterWhen(dto -> accessControlService.isConnectorAccessible(dto.getConnect(), dto.getName(), clusterName));
-
-    Flux<FullConnectorInfoDTO> sorted = comparator.map(connectors::sort).orElse(connectors);
-
-    return Mono.just(ResponseEntity.ok(sorted))
+    Comparator<FullConnectorInfoDTO> order = comparator.orElse(null);
+    return kafkaConnectService.getAllConnectors(getCluster(clusterName), search, fts)
+        .collectList()
+        .flatMap(connectors -> accessControlService.filterAccessible(connectors, dto -> AccessContext.builder()
+            .cluster(clusterName)
+            .connectorActions(dto.getConnect(), dto.getName(), ConnectorAction.VIEW)
+            .build()))
+        .map(connectors -> order == null ? connectors : connectors.stream().sorted(order).toList())
+        .map(connectors -> ResponseEntity.ok(Flux.fromIterable(connectors)))
         .doOnEach(sig -> audit(context, sig));
   }
 

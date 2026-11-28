@@ -1,4 +1,5 @@
 import React from 'react';
+import { PermissionMode } from 'generated-sources';
 import * as S from 'components/common/ActionComponent/ActionComponent.styled';
 import {
   ActionComponentProps,
@@ -6,6 +7,7 @@ import {
 } from 'components/common/ActionComponent/ActionComponent';
 import { useActionTooltip } from 'lib/hooks/useActionTooltip';
 import { usePermission } from 'lib/hooks/usePermission';
+import { useUserInfo } from 'lib/hooks/useUserInfo';
 import { DropdownItemProps } from 'components/common/Dropdown/DropdownItem';
 import { DropdownItem } from 'components/common/Dropdown';
 
@@ -22,22 +24,27 @@ const ActionDropdownItem: React.FC<Props> = ({
   disabled,
   ...props
 }) => {
+  const { rbacFlag, permissionMode } = useUserInfo();
+  // in EVALUATE mode the server enforces the primary permission only
+  const evaluate = rbacFlag && permissionMode === PermissionMode.EVALUATE;
+  const checkFallback = !!fallbackPermission && !evaluate;
+
   const canDoAction = usePermission(
     permission.resource,
     permission.action,
     permission.value
   );
 
-  // Only check fallback if it's provided - use primary values as placeholders otherwise
-  // (will result in same permission check, effectively a no-op for the OR logic)
+  // Only check fallback if it applies - the primary values are placeholders otherwise
+  // (a disabled check is false and makes no request)
   const canDoFallbackAction = usePermission(
     fallbackPermission?.resource ?? permission.resource,
     fallbackPermission?.action ?? permission.action,
-    fallbackPermission?.value ?? permission.value
+    fallbackPermission?.value ?? permission.value,
+    { enabled: checkFallback }
   );
 
-  const hasPermission =
-    canDoAction || (fallbackPermission && canDoFallbackAction);
+  const hasPermission = canDoAction || (checkFallback && canDoFallbackAction);
   const isDisabled = !hasPermission;
 
   const { x, y, refs, strategy, open } = useActionTooltip(

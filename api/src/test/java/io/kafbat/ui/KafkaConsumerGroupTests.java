@@ -74,6 +74,18 @@ class KafkaConsumerGroupTests extends AbstractIntegrationTest {
   }
 
   @Test
+  void shouldReturnNoConsumerGroupsForUnknownTopic() {
+    webTestClient
+        .get()
+        .uri("/api/clusters/{clusterName}/topics/{topicName}/consumer-groups", LOCAL, "unknown-" + UUID.randomUUID())
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectBodyList(ConsumerGroupDTO.class)
+        .hasSize(0);
+  }
+
+  @Test
   void shouldOkWhenConsumerGroupIsNotActiveAndPartitionOffsetExists() {
     String topicName = createTopicWithRandomName();
 

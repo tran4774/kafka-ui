@@ -29,6 +29,8 @@ public class AccessControlServiceMock {
     when(mock.isSchemaAccessible(anyString(), anyString())).thenReturn(Mono.just(true));
 
     when(mock.filterViewableTopics(any(), any())).then(invocation -> Mono.just(invocation.getArgument(0)));
+    when(mock.filterAccessible(any(), any())).then(invocation -> Mono.just(invocation.getArgument(0)));
+    when(mock.filterViewableConnects(any(), any(), any())).then(invocation -> Mono.just(invocation.getArgument(0)));
     when(mock.getRoles()).thenReturn(roles);
 
     return mock;

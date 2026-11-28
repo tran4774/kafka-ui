@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import { Row } from '@tanstack/react-table';
 import { Action, Topic, ResourceType } from 'generated-sources';
 import useAppParams from 'lib/hooks/useAppParams';
@@ -12,8 +12,7 @@ import { useConfirm } from 'lib/hooks/useConfirm';
 import { clusterTopicCopyRelativePath } from 'lib/paths';
 import { useQueryClient } from '@tanstack/react-query';
 import { ActionCanButton } from 'components/common/ActionComponent';
-import { isPermitted } from 'lib/permissions';
-import { useUserInfo } from 'lib/hooks/useUserInfo';
+import { usePermissions } from 'lib/hooks/usePermissions';
 
 interface BatchActionsbarProps {
   rows: Row<Topic>[];
@@ -92,46 +91,23 @@ const BatchActionsbar: React.FC<BatchActionsbarProps> = ({
       search: new URLSearchParams(search).toString(),
     };
   };
-  const { roles, rbacFlag } = useUserInfo();
+  // the action on every selected topic
+  const selectedTopicsPermissions = (action: Action) =>
+    selectedTopics.map((value) => ({
+      resource: ResourceType.TOPIC,
+      action,
+      value,
+    }));
 
-  const canDeleteSelectedTopics = useMemo(() => {
-    return selectedTopics.every((value) =>
-      isPermitted({
-        roles,
-        resource: ResourceType.TOPIC,
-        action: Action.DELETE,
-        value,
-        clusterName,
-        rbacFlag,
-      })
-    );
-  }, [selectedTopics, clusterName, roles]);
-
-  const canCopySelectedTopic = useMemo(() => {
-    return selectedTopics.every((value) =>
-      isPermitted({
-        roles,
-        resource: ResourceType.TOPIC,
-        action: Action.CREATE,
-        value,
-        clusterName,
-        rbacFlag,
-      })
-    );
-  }, [selectedTopics, clusterName, roles]);
-
-  const canPurgeSelectedTopics = useMemo(() => {
-    return selectedTopics.every((value) =>
-      isPermitted({
-        roles,
-        resource: ResourceType.TOPIC,
-        action: Action.MESSAGES_DELETE,
-        value,
-        clusterName,
-        rbacFlag,
-      })
-    );
-  }, [selectedTopics, clusterName, roles]);
+  const canDeleteSelectedTopics = usePermissions(
+    selectedTopicsPermissions(Action.DELETE)
+  );
+  const canCopySelectedTopic = usePermissions(
+    selectedTopicsPermissions(Action.CREATE)
+  );
+  const canPurgeSelectedTopics = usePermissions(
+    selectedTopicsPermissions(Action.MESSAGES_DELETE)
+  );
 
   return (
     <>

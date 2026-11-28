@@ -1,0 +1,197 @@
+{
+  "realm": "kafbat",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "groups": [
+    { "name": "kafka-admins", "path": "/kafka-admins" },
+    { "name": "kafka-viewers", "path": "/kafka-viewers" }
+  ],
+  "users": [
+    {
+      "username": "alice",
+      "enabled": true,
+      "email": "alice@example.com",
+      "emailVerified": true,
+      "firstName": "Alice",
+      "lastName": "Admin",
+      "credentials": [ { "type": "password", "value": "alice", "temporary": false } ],
+      "groups": [ "/kafka-admins" ]
+    },
+    {
+      "username": "bob",
+      "enabled": true,
+      "email": "bob@example.com",
+      "emailVerified": true,
+      "firstName": "Bob",
+      "lastName": "Viewer",
+      "credentials": [ { "type": "password", "value": "bob", "temporary": false } ],
+      "groups": [ "/kafka-viewers" ]
+    },
+    {
+      "username": "carol",
+      "enabled": true,
+      "email": "carol@example.com",
+      "emailVerified": true,
+      "firstName": "Carol",
+      "lastName": "Nobody",
+      "credentials": [ { "type": "password", "value": "carol", "temporary": false } ],
+      "groups": [ ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "kafbat-pep",
+      "name": "Kafbat UI AuthZEN policy enforcement point",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "pep-secret",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "authorizationServicesEnabled": true,
+      "protocol": "openid-connect",
+      "authorizationSettings": {
+        "allowRemoteResourceManagement": false,
+        "policyEnforcementMode": "ENFORCING",
+        "decisionStrategy": "AFFIRMATIVE",
+        "scopes": [
+          { "name": "view" },
+          { "name": "edit" },
+          { "name": "create" },
+          { "name": "delete" },
+          { "name": "messages_read" }
+        ],
+        "resources": [
+          {
+            "name": "cluster:local",
+            "type": "cluster",
+            "ownerManagedAccess": false,
+            "scopes": [ { "name": "view" } ]
+          },
+          {
+            "name": "cluster:secondLocal",
+            "type": "cluster",
+            "ownerManagedAccess": false,
+            "scopes": [ { "name": "view" } ]
+          },
+          {
+            "name": "topic:local",
+            "type": "topic",
+            "ownerManagedAccess": false,
+            "scopes": [
+              { "name": "view" }, { "name": "edit" }, { "name": "create" }, { "name": "delete" },
+              { "name": "messages_read" }
+            ]
+          },
+          {
+            "name": "topic:secondLocal",
+            "type": "topic",
+            "ownerManagedAccess": false,
+            "scopes": [
+              { "name": "view" }, { "name": "edit" }, { "name": "create" }, { "name": "delete" },
+              { "name": "messages_read" }
+            ]
+          },
+          {
+            "name": "applicationconfig",
+            "type": "applicationconfig",
+            "ownerManagedAccess": false,
+            "scopes": [ { "name": "view" }, { "name": "edit" } ]
+          }
+        ],
+        "policies": [
+          {
+            "name": "admins",
+            "description": "Members of /kafka-admins",
+            "type": "group",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": { "groups": "[{\"path\":\"/kafka-admins\",\"extendChildren\":false}]" }
+          },
+          {
+            "name": "viewers",
+            "description": "Members of /kafka-viewers",
+            "type": "group",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": { "groups": "[{\"path\":\"/kafka-viewers\",\"extendChildren\":false}]" }
+          },
+          {
+            "name": "public-topic-name",
+            "description": "AuthZEN resource.properties.name matches public-.*",
+            "type": "regex",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": { "targetClaim": "name", "pattern": "public-.*", "targetContextAttributes": "true" }
+          },
+          {
+            "name": "viewers-public-topics",
+            "description": "Viewers, and only for topics named public-*",
+            "type": "aggregate",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": { "applyPolicies": "[\"viewers\",\"public-topic-name\"]" }
+          },
+          {
+            "name": "admins-all",
+            "description": "Admins may do everything on every resource",
+            "type": "resource",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": {
+              "resources": "[\"cluster:local\",\"cluster:secondLocal\",\"topic:local\",\"topic:secondLocal\",\"applicationconfig\"]",
+              "applyPolicies": "[\"admins\"]"
+            }
+          },
+          {
+            "name": "viewers-cluster-local-view",
+            "type": "scope",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": {
+              "resources": "[\"cluster:local\"]",
+              "scopes": "[\"view\"]",
+              "applyPolicies": "[\"viewers\"]"
+            }
+          },
+          {
+            "name": "viewers-applicationconfig-view",
+            "type": "scope",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": {
+              "resources": "[\"applicationconfig\"]",
+              "scopes": "[\"view\"]",
+              "applyPolicies": "[\"viewers\"]"
+            }
+          },
+          {
+            "name": "viewers-public-topics-view",
+            "type": "scope",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": {
+              "resources": "[\"topic:local\"]",
+              "scopes": "[\"view\"]",
+              "applyPolicies": "[\"viewers-public-topics\"]"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "clientId": "kafbat-test-login",
+      "name": "Test-only public client used to obtain user tokens (password grant)",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "protocol": "openid-connect"
+    }
+  ]
+}

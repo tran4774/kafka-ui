@@ -1,0 +1,104 @@
+---
+# Kafbat UI authorizing every request with an external OpenID AuthZEN PDP (Keycloak). See ../AUTHZEN.md
+#
+# The AuthZEN support is not in a published image yet; build one from this repository (JDK 25, from the repo root):
+#   ./gradlew :api:bootJar -Pinclude-frontend=true
+#   docker build --build-arg JAR_FILE=build/libs/api-0.0.1-SNAPSHOT.jar -t kafbat-ui:authzen-local api
+# Then:
+#   docker compose -f documentation/compose/ui-authzen-keycloak.yaml up -d
+# Open http://localhost:8080 and log in as
+#   alice / alice  - kafka-admins: everything
+#   bob   / bob    - kafka-viewers: sees the cluster, consumer groups and only topics named public-*; cannot change anything
+#   carol / carol  - no group: sees no cluster
+# Keycloak admin console: http://localhost:8081 (admin / admin), realm "kafbat", client "kafbat-pep" > Authorization.
+services:
+
+  kafbat-ui:
+    container_name: kafbat-ui
+    image: kafbat-ui:authzen-local
+    ports:
+      - 8080:8080
+    depends_on:
+      kafka0:
+        condition: service_started
+      keycloak:
+        condition: service_healthy
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka0:29092
+      # Login: OIDC with Keycloak. The browser reaches Keycloak on localhost:8081, the UI container on keycloak:8080.
+      AUTH_TYPE: OAUTH2
+      AUTH_OAUTH2_CLIENT_KEYCLOAK_PROVIDER: keycloak
+      AUTH_OAUTH2_CLIENT_KEYCLOAK_CLIENTNAME: keycloak
+      AUTH_OAUTH2_CLIENT_KEYCLOAK_AUTHORIZATIONGRANTTYPE: authorization_code
+      AUTH_OAUTH2_CLIENT_KEYCLOAK_REDIRECTURI: http://localhost:8080/login/oauth2/code/keycloak
+      AUTH_OAUTH2_CLIENT_KEYCLOAK_CLIENTID: kafbat-ui
+      AUTH_OAUTH2_CLIENT_KEYCLOAK_CLIENTSECRET: kafbat-ui-secret
+      AUTH_OAUTH2_CLIENT_KEYCLOAK_SCOPE: openid,profile,email
+      AUTH_OAUTH2_CLIENT_KEYCLOAK_USERNAMEATTRIBUTE: preferred_username
+      AUTH_OAUTH2_CLIENT_KEYCLOAK_AUTHORIZATIONURI: http://localhost:8081/realms/kafbat/protocol/openid-connect/auth
+      AUTH_OAUTH2_CLIENT_KEYCLOAK_TOKENURI: http://keycloak:8080/realms/kafbat/protocol/openid-connect/token
+      AUTH_OAUTH2_CLIENT_KEYCLOAK_USERINFOURI: http://keycloak:8080/realms/kafbat/protocol/openid-connect/userinfo
+      AUTH_OAUTH2_CLIENT_KEYCLOAK_JWKSETURI: http://keycloak:8080/realms/kafbat/protocol/openid-connect/certs
+      # Authorization: every decision comes from Keycloak's AuthZEN endpoint.
+      RBAC_AUTHZEN_ENABLED: 'true'
+      RBAC_AUTHZEN_URL: http://keycloak:8080/realms/kafbat/authzen
+      RBAC_AUTHZEN_RESOURCEIDTEMPLATE: '{type}:{cluster}'
+      RBAC_AUTHZEN_OAUTH2_TOKENURL: http://keycloak:8080/realms/kafbat/protocol/openid-connect/token
+      RBAC_AUTHZEN_OAUTH2_CLIENTID: kafbat-pep
+      RBAC_AUTHZEN_OAUTH2_CLIENTSECRET: pep-secret
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    container_name: keycloak
+    command: [ "start-dev", "--features=authzen", "--import-realm" ]
+    ports:
+      - 8081:8080
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      # tokens are issued for the browser-facing URL; back-channel calls from containers use keycloak:8080
+      KC_HOSTNAME: http://localhost:8081
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: 'true'
+      KC_HEALTH_ENABLED: 'true'
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+    healthcheck:
+      # the image has no curl/wget: probe the management port with bash
+      test: [ "CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3" ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  kafka0:
+    image: confluentinc/cp-kafka:7.8.0
+    hostname: kafka0
+    container_name: kafka0
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: 'CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT'
+      KAFKA_ADVERTISED_LISTENERS: 'PLAINTEXT://kafka0:29092,PLAINTEXT_HOST://localhost:9092'
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_PROCESS_ROLES: 'broker,controller'
+      KAFKA_NODE_ID: 1
+      KAFKA_CONTROLLER_QUORUM_VOTERS: '1@kafka0:29093'
+      KAFKA_LISTENERS: 'PLAINTEXT://kafka0:29092,CONTROLLER://kafka0:29093,PLAINTEXT_HOST://0.0.0.0:9092'
+      KAFKA_INTER_BROKER_LISTENER_NAME: 'PLAINTEXT'
+      KAFKA_CONTROLLER_LISTENER_NAMES: 'CONTROLLER'
+      KAFKA_LOG_DIRS: '/tmp/kraft-combined-logs'
+      CLUSTER_ID: 'MkU3OEVBNTcwNTJENDM2Qk'
+
+  kafka-init-topics:
+    image: confluentinc/cp-kafka:7.8.0
+    depends_on:
+      - kafka0
+    command: "bash -c 'echo Waiting for Kafka to be ready... && \
+               cub kafka-ready -b kafka0:29092 1 30 && \
+               kafka-topics --create --topic public-orders --partitions 2 --replication-factor 1 --if-not-exists --bootstrap-server kafka0:29092 && \
+               kafka-topics --create --topic public-payments --partitions 2 --replication-factor 1 --if-not-exists --bootstrap-server kafka0:29092 && \
+               kafka-topics --create --topic private-salaries --partitions 1 --replication-factor 1 --if-not-exists --bootstrap-server kafka0:29092'"

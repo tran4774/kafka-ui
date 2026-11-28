@@ -13,6 +13,7 @@ import jakarta.annotation.Nullable;
 import java.io.Closeable;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -26,10 +27,13 @@ import org.apache.kafka.clients.producer.ProducerConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.AuthenticatedPrincipal;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Signal;
 import reactor.util.retry.Retry;
@@ -204,16 +208,21 @@ public class AuditService implements Closeable {
     }
 
     return sig.getContextView().<Mono<SecurityContext>>get(key)
-        .map(context -> context.getAuthentication().getPrincipal())
+        .mapNotNull(SecurityContext::getAuthentication)
         .map(AuditService::extractUser)
         .switchIfEmpty(Mono.just(UNKNOWN_USER));
   }
 
-  private static AuthenticatedUser extractUser(Object principal) {
+  private static AuthenticatedUser extractUser(Authentication authentication) {
+    Object principal = authentication.getPrincipal();
     if (principal instanceof UserDetails u) {
       return new AuthenticatedUser(u.getUsername(), Set.of());
     } else if (principal instanceof AuthenticatedPrincipal p) {
       return new AuthenticatedUser(p.getName(), Set.of());
+    } else if (!(authentication instanceof AnonymousAuthenticationToken)
+        && StringUtils.hasText(authentication.getName())) {
+      // e.g. a JWT bearer token, whose principal is the Jwt itself
+      return new AuthenticatedUser(authentication.getName(), Collections.emptySet());
     } else {
       if (principal != null) {
         log.trace("Principal type: [{}]", principal.getClass().getName());

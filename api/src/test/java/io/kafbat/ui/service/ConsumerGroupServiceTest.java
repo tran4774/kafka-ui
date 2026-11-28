@@ -519,8 +519,8 @@ class ConsumerGroupServiceTest {
     Mockito.when(cache.get(cluster)).thenReturn(statistics);
 
     AccessControlService acl = Mockito.mock(AccessControlService.class);
-    Mockito.when(acl.isConsumerGroupAccessible(Mockito.any(), Mockito.any()))
-        .thenReturn(Mono.just(true));
+    Mockito.when(acl.filterAccessible(Mockito.any(), Mockito.any()))
+        .then(invocation -> Mono.just(invocation.getArgument(0)));
 
     ConsumerGroupService service = new ConsumerGroupService(admin, acl, clustersProperties, cache);
 

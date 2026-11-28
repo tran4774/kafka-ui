@@ -17,6 +17,7 @@ import io.kafbat.ui.model.ConnectDTO;
 import io.kafbat.ui.model.InternalTopic;
 import io.kafbat.ui.model.rbac.AccessContext;
 import io.kafbat.ui.model.rbac.Role;
+import io.kafbat.ui.model.rbac.permission.ConsumerGroupAction;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -172,6 +173,46 @@ class AccessControlServiceRbacDisabledTest extends AbstractIntegrationTest {
           .expectComplete()
           .verify();
     });
+  }
+
+  @Test
+  void filterAccessibleReturnsAllWhenDisabled() {
+    withSecurityContext(() -> {
+      when(user.groups()).thenReturn(List.of(DEV_ROLE));
+      List<String> groups = List.of("group-b", CONSUMER_GROUP_NAME, "group-a");
+      List<ConnectDTO> connects = List.of(new ConnectDTO().name("other"), new ConnectDTO().name(CONNECT_NAME));
+
+      StepVerifier.create(accessControlService.filterAccessible(groups, group -> AccessContext.builder()
+              .cluster(PROD_CLUSTER)
+              .consumerGroupActions(group, ConsumerGroupAction.VIEW)
+              .build()))
+          .expectNext(groups)
+          .verifyComplete();
+      StepVerifier.create(accessControlService.filterViewableConnects(connects, ConnectDTO::getName, PROD_CLUSTER))
+          .expectNext(connects)
+          .verifyComplete();
+    });
+  }
+
+  @Test
+  void filterAccessibleReturnsAllWithoutSecurityContextWhenDisabled() {
+    List<String> groups = List.of("group-b", "group-a");
+
+    StepVerifier.create(accessControlService.filterAccessible(groups, group -> AccessContext.builder()
+            .cluster(PROD_CLUSTER)
+            .consumerGroupActions(group, ConsumerGroupAction.VIEW)
+            .build()))
+        .expectNext(groups)
+        .verifyComplete();
+  }
+
+  @Test
+  void filterAccessibleReturnsEmptyListForEmptyInput() {
+    StepVerifier.create(accessControlService.filterAccessible(List.<String>of(), group -> AccessContext.builder()
+            .cluster(PROD_CLUSTER)
+            .build()))
+        .expectNext(List.of())
+        .verifyComplete();
   }
 
   @Test

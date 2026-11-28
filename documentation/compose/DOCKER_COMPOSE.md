@@ -11,3 +11,4 @@
 9. [kafka-ui-traefik-proxy.yaml](./traefik-proxy.yaml) - Traefik-specific proxy configuration.
 10. [kafka-ui-with-jmx-exporter.yaml](./ui-with-jmx-exporter.yaml) - A configuration with 2 Kafka clusters with enabled Prometheus JMX exporters instead of JMX.
 11. [kafka-with-zookeeper.yaml](./kafka-zookeeper.yaml) - An example of using Kafka with ZooKeeper.
+12. [ui-authzen-keycloak.yaml](./ui-authzen-keycloak.yaml) - Authorization delegated to an external OpenID AuthZEN PDP (Keycloak), with OIDC login and demo users alice/bob/carol. See [AUTHZEN.md](../AUTHZEN.md).

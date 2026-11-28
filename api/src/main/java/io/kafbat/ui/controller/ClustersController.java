@@ -23,10 +23,11 @@ public class ClustersController extends AbstractController implements ClustersAp
 
   @Override
   public Mono<ResponseEntity<Flux<ClusterDTO>>> getClusters(ServerWebExchange exchange) {
-    Flux<ClusterDTO> job = Flux.fromIterable(clusterService.getClusters())
-        .filterWhen(accessControlService::isClusterAccessible);
-
-    return Mono.just(ResponseEntity.ok(job));
+    return accessControlService.filterAccessible(
+            clusterService.getClusters(),
+            cluster -> AccessContext.builder().cluster(cluster.getName()).build()
+        )
+        .map(clusters -> ResponseEntity.ok(Flux.fromIterable(clusters)));
   }
 
   @Override

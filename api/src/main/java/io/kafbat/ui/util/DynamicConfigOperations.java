@@ -50,6 +50,9 @@ public class DynamicConfigOperations {
   static final String CONFIG_RELATED_UPLOADS_DIR_PROPERTY = "config.related.uploads.dir";
   static final String CONFIG_RELATED_UPLOADS_DIR_DEFAULT = "/etc/kafkaui/uploads";
 
+  /** Name of the property source holding the dynamic config file. */
+  public static final String DYNAMIC_PROPERTIES_SOURCE = "dynamicProperties";
+
   public static ApplicationContextInitializer<ConfigurableApplicationContext> dynamicConfigPropertiesInitializer() {
     return appCtx ->
         new DynamicConfigOperations(appCtx)
@@ -78,9 +81,9 @@ public class DynamicConfigOperations {
         log.warn("Dynamic config file {} doesnt exist or is not readable", configPath);
         return Optional.empty();
       }
-      var propertySource = new CompositePropertySource("dynamicProperties");
+      var propertySource = new CompositePropertySource(DYNAMIC_PROPERTIES_SOURCE);
       new YamlPropertySourceLoader()
-          .load("dynamicProperties", new FileSystemResource(configPath))
+          .load(DYNAMIC_PROPERTIES_SOURCE, new FileSystemResource(configPath))
           .forEach(propertySource::addPropertySource);
       log.info("Dynamic config loaded from {}", configPath);
       return Optional.of(propertySource);

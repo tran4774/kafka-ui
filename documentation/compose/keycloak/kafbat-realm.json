@@ -1,0 +1,194 @@
+{
+  "realm": "kafbat",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "groups": [
+    { "name": "kafka-admins", "path": "/kafka-admins" },
+    { "name": "kafka-viewers", "path": "/kafka-viewers" }
+  ],
+  "users": [
+    {
+      "username": "alice",
+      "enabled": true,
+      "email": "alice@example.com",
+      "emailVerified": true,
+      "firstName": "Alice",
+      "lastName": "Admin",
+      "credentials": [ { "type": "password", "value": "alice", "temporary": false } ],
+      "groups": [ "/kafka-admins" ]
+    },
+    {
+      "username": "bob",
+      "enabled": true,
+      "email": "bob@example.com",
+      "emailVerified": true,
+      "firstName": "Bob",
+      "lastName": "Viewer",
+      "credentials": [ { "type": "password", "value": "bob", "temporary": false } ],
+      "groups": [ "/kafka-viewers" ]
+    },
+    {
+      "username": "carol",
+      "enabled": true,
+      "email": "carol@example.com",
+      "emailVerified": true,
+      "firstName": "Carol",
+      "lastName": "Nobody",
+      "credentials": [ { "type": "password", "value": "carol", "temporary": false } ],
+      "groups": [ ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "kafbat-ui",
+      "name": "Kafbat UI (OIDC login)",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "kafbat-ui-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [ "http://localhost:8080/*" ],
+      "webOrigins": [ "http://localhost:8080" ],
+      "attributes": { "post.logout.redirect.uris": "http://localhost:8080/*" },
+      "protocol": "openid-connect"
+    },
+    {
+      "clientId": "kafbat-pep",
+      "name": "Kafbat UI AuthZEN policy enforcement point",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "pep-secret",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "authorizationServicesEnabled": true,
+      "protocol": "openid-connect",
+      "authorizationSettings": {
+        "allowRemoteResourceManagement": false,
+        "policyEnforcementMode": "ENFORCING",
+        "decisionStrategy": "AFFIRMATIVE",
+        "scopes": [
+          { "name": "view" },
+          { "name": "edit" },
+          { "name": "create" },
+          { "name": "delete" },
+          { "name": "messages_read" },
+          { "name": "messages_produce" },
+          { "name": "messages_delete" },
+          { "name": "analysis_view" },
+          { "name": "analysis_run" },
+          { "name": "reset_offsets" }
+        ],
+        "resources": [
+          {
+            "name": "cluster:local",
+            "type": "cluster",
+            "ownerManagedAccess": false,
+            "scopes": [ { "name": "view" } ]
+          },
+          {
+            "name": "topic:local",
+            "type": "topic",
+            "ownerManagedAccess": false,
+            "scopes": [
+              { "name": "view" }, { "name": "edit" }, { "name": "create" }, { "name": "delete" },
+              { "name": "messages_read" }, { "name": "messages_produce" }, { "name": "messages_delete" },
+              { "name": "analysis_view" }, { "name": "analysis_run" }
+            ]
+          },
+          {
+            "name": "consumer:local",
+            "type": "consumer",
+            "ownerManagedAccess": false,
+            "scopes": [ { "name": "view" }, { "name": "delete" }, { "name": "reset_offsets" } ]
+          },
+          {
+            "name": "clusterconfig:local",
+            "type": "clusterconfig",
+            "ownerManagedAccess": false,
+            "scopes": [ { "name": "view" }, { "name": "edit" } ]
+          },
+          {
+            "name": "applicationconfig",
+            "type": "applicationconfig",
+            "ownerManagedAccess": false,
+            "scopes": [ { "name": "view" }, { "name": "edit" } ]
+          }
+        ],
+        "policies": [
+          {
+            "name": "admins",
+            "description": "Members of /kafka-admins",
+            "type": "group",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": { "groups": "[{\"path\":\"/kafka-admins\",\"extendChildren\":false}]" }
+          },
+          {
+            "name": "viewers",
+            "description": "Members of /kafka-viewers",
+            "type": "group",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": { "groups": "[{\"path\":\"/kafka-viewers\",\"extendChildren\":false}]" }
+          },
+          {
+            "name": "public-topic-name",
+            "description": "AuthZEN resource.properties.name matches public-.*",
+            "type": "regex",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": { "targetClaim": "name", "pattern": "public-.*", "targetContextAttributes": "true" }
+          },
+          {
+            "name": "viewers-public-topics",
+            "description": "Viewers, and only for topics named public-*",
+            "type": "aggregate",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": { "applyPolicies": "[\"viewers\",\"public-topic-name\"]" }
+          },
+          {
+            "name": "admins-all",
+            "description": "Admins may do everything on every resource",
+            "type": "resource",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": {
+              "resources": "[\"cluster:local\",\"topic:local\",\"consumer:local\",\"clusterconfig:local\",\"applicationconfig\"]",
+              "applyPolicies": "[\"admins\"]"
+            }
+          },
+          {
+            "name": "viewers-see-cluster-groups-config",
+            "type": "scope",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": {
+              "resources": "[\"cluster:local\",\"consumer:local\",\"applicationconfig\"]",
+              "scopes": "[\"view\"]",
+              "applyPolicies": "[\"viewers\"]"
+            }
+          },
+          {
+            "name": "viewers-read-public-topics",
+            "type": "scope",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": {
+              "resources": "[\"topic:local\"]",
+              "scopes": "[\"view\",\"messages_read\",\"analysis_view\"]",
+              "applyPolicies": "[\"viewers-public-topics\"]"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

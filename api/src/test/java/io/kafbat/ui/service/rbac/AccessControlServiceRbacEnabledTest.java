@@ -20,7 +20,15 @@ import io.kafbat.ui.model.ClusterDTO;
 import io.kafbat.ui.model.ConnectDTO;
 import io.kafbat.ui.model.InternalTopic;
 import io.kafbat.ui.model.rbac.AccessContext;
+import io.kafbat.ui.model.rbac.Permission;
+import io.kafbat.ui.model.rbac.Resource;
 import io.kafbat.ui.model.rbac.Role;
+import io.kafbat.ui.model.rbac.Subject;
+import io.kafbat.ui.model.rbac.permission.ConnectAction;
+import io.kafbat.ui.model.rbac.permission.ConnectorAction;
+import io.kafbat.ui.model.rbac.permission.ConsumerGroupAction;
+import io.kafbat.ui.model.rbac.permission.SchemaAction;
+import io.kafbat.ui.model.rbac.provider.Provider;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,6 +43,7 @@ import org.springframework.security.core.context.ReactiveSecurityContextHolder;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.util.ReflectionTestUtils;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
@@ -312,11 +321,199 @@ class AccessControlServiceRbacEnabledTest extends AbstractIntegrationTest {
   }
 
   @Test
+  void filterAccessibleMatchesPerItemSemantics() {
+    useRoles(roleWith("viewer", Resource.CONSUMER, ConsumerGroupAction.VIEW.name(), "public-.*"));
+    withSecurityContext(() -> {
+      when(user.groups()).thenReturn(List.of("viewer"));
+      List<String> groups = List.of("public-b", "private-x", "public-a", "other");
+
+      Mono<List<String>> bulk = accessControlService.filterAccessible(groups, group -> AccessContext.builder()
+          .cluster(DEV_CLUSTER)
+          .consumerGroupActions(group, ConsumerGroupAction.VIEW)
+          .build());
+      Mono<List<String>> perItem = Flux.fromIterable(groups)
+          .filterWhen(group -> accessControlService.isConsumerGroupAccessible(group, DEV_CLUSTER))
+          .collectList();
+
+      StepVerifier.create(Mono.zip(bulk, perItem))
+          .assertNext(results -> {
+            assertThat(results.getT1()).containsExactly("public-b", "public-a");
+            assertThat(results.getT1()).isEqualTo(results.getT2());
+          })
+          .verifyComplete();
+    });
+  }
+
+  @Test
+  void filterAccessibleMatchesPerItemSemanticsForSchemas() {
+    useRoles(roleWith("viewer", Resource.SCHEMA, SchemaAction.VIEW.name(), "public-.*"));
+    withSecurityContext(() -> {
+      when(user.groups()).thenReturn(List.of("viewer"));
+      List<String> subjects = List.of("private-x", "public-b", "public-a");
+
+      Mono<List<String>> bulk = accessControlService.filterAccessible(subjects, subject -> AccessContext.builder()
+          .cluster(DEV_CLUSTER)
+          .schemaActions(subject, SchemaAction.VIEW)
+          .build());
+      Mono<List<String>> perItem = Flux.fromIterable(subjects)
+          .filterWhen(subject -> accessControlService.isSchemaAccessible(subject, DEV_CLUSTER))
+          .collectList();
+
+      StepVerifier.create(Mono.zip(bulk, perItem))
+          .assertNext(results -> {
+            assertThat(results.getT1()).containsExactly("public-b", "public-a");
+            assertThat(results.getT1()).isEqualTo(results.getT2());
+          })
+          .verifyComplete();
+    });
+  }
+
+  @Test
+  void filterAccessibleDropsEverythingOnInaccessibleCluster() {
+    useRoles(roleWith("viewer", Resource.CONSUMER, ConsumerGroupAction.VIEW.name(), "public-.*"));
+    withSecurityContext(() -> {
+      when(user.groups()).thenReturn(List.of("viewer"));
+
+      StepVerifier.create(accessControlService.filterAccessible(List.of("public-a"), group -> AccessContext.builder()
+              .cluster(PROD_CLUSTER)
+              .consumerGroupActions(group, ConsumerGroupAction.VIEW)
+              .build()))
+          .expectNext(List.of())
+          .verifyComplete();
+    });
+  }
+
+  @Test
+  void filterViewableConnectsShowsConnectForConnectorPermission() {
+    useRoles(roleWith("viewer", Resource.CONNECTOR, ConnectorAction.VIEW.name(),
+        "con" + ConnectorAction.CONNECTOR_RESOURCE_DELIMITER + ".*"));
+    withSecurityContext(() -> {
+      when(user.groups()).thenReturn(List.of("viewer"));
+      ConnectDTO con = new ConnectDTO().name("con");
+      ConnectDTO other = new ConnectDTO().name("other");
+
+      Mono<List<ConnectDTO>> bulk =
+          accessControlService.filterViewableConnects(List.of(con, other), ConnectDTO::getName, DEV_CLUSTER);
+      Mono<List<ConnectDTO>> perItem = Flux.just(con, other)
+          .filterWhen(connect -> accessControlService.isConnectAccessible(connect, DEV_CLUSTER))
+          .collectList();
+
+      StepVerifier.create(Mono.zip(bulk, perItem))
+          .assertNext(results -> {
+            assertThat(results.getT1()).containsExactly(con);
+            assertThat(results.getT1()).isEqualTo(results.getT2());
+          })
+          .verifyComplete();
+    });
+  }
+
+  @Test
+  void filterViewableConnectsShowsConnectWithDirectConnectPermission() {
+    useRoles(roleWith("viewer", Resource.CONNECT, ConnectAction.VIEW.name(), "con"));
+    withSecurityContext(() -> {
+      when(user.groups()).thenReturn(List.of("viewer"));
+      ConnectDTO con = new ConnectDTO().name("con");
+      ConnectDTO other = new ConnectDTO().name("other");
+
+      StepVerifier.create(
+              accessControlService.filterViewableConnects(List.of(other, con), ConnectDTO::getName, DEV_CLUSTER))
+          .expectNext(List.of(con))
+          .verifyComplete();
+    });
+  }
+
+  @Test
+  void filterAccessibleKeepsConnectorFallback() {
+    useRoles(roleWith("viewer", Resource.CONNECT, ConnectAction.VIEW.name(), "con"));
+    withSecurityContext(() -> {
+      when(user.groups()).thenReturn(List.of("viewer"));
+      List<String> connectors = List.of("connector-b", "connector-a");
+
+      StepVerifier.create(accessControlService.filterAccessible(connectors, connector -> AccessContext.builder()
+              .cluster(DEV_CLUSTER)
+              .connectorActions("con", connector, ConnectorAction.VIEW)
+              .build()))
+          .expectNext(connectors)
+          .verifyComplete();
+      StepVerifier.create(accessControlService.filterAccessible(connectors, connector -> AccessContext.builder()
+              .cluster(DEV_CLUSTER)
+              .connectorActions("other", connector, ConnectorAction.VIEW)
+              .build()))
+          .expectNext(List.of())
+          .verifyComplete();
+    });
+  }
+
+  @Test
+  void filterAccessibleEmptyWithoutUser() {
+    List<String> groups = List.of("group-a", CONSUMER_GROUP_NAME);
+
+    StepVerifier.create(accessControlService.filterAccessible(groups, group -> AccessContext.builder()
+            .cluster(DEV_CLUSTER)
+            .consumerGroupActions(group, ConsumerGroupAction.VIEW)
+            .build()))
+        .expectNext(List.of())
+        .verifyComplete();
+  }
+
+  @Test
+  void filterAccessibleEmptyWhenPrincipalIsNotRbacUser() {
+    withSecurityContext(() -> {
+      when(authentication.getPrincipal()).thenReturn(new Object());
+
+      StepVerifier.create(accessControlService.filterAccessible(List.of(CONSUMER_GROUP_NAME), group ->
+              AccessContext.builder()
+                  .cluster(DEV_CLUSTER)
+                  .consumerGroupActions(group, ConsumerGroupAction.VIEW)
+                  .build()))
+          .expectNext(List.of())
+          .verifyComplete();
+      StepVerifier.create(accessControlService.filterViewableConnects(
+              List.of(new ConnectDTO().name(CONNECT_NAME)), ConnectDTO::getName, DEV_CLUSTER))
+          .expectNext(List.of())
+          .verifyComplete();
+    });
+  }
+
+  @Test
+  void filterAccessibleReturnsEmptyListForEmptyInput() {
+    StepVerifier.create(accessControlService.filterAccessible(List.<String>of(), group -> AccessContext.builder()
+            .cluster(DEV_CLUSTER)
+            .build()))
+        .expectNext(List.of())
+        .verifyComplete();
+  }
+
+  @Test
   void testGetRoles() {
     List<Role> roles = accessControlService.getRoles();
     assertThat(roles).hasSize(2)
         .anyMatch(role -> role.getName().equals(DEV_ROLE))
         .anyMatch(role -> role.getName().equals(ADMIN_ROLE));
+  }
+
+  private void useRoles(Role... roles) {
+    RoleBasedAccessControlProperties properties = mock();
+    when(properties.getRoles()).thenReturn(List.of(roles));
+    ReflectionTestUtils.setField(accessControlService, "properties", properties);
+  }
+
+  private static Role roleWith(String name, Resource resource, String action, String value) {
+    Role role = new Role();
+    role.setName(name);
+    role.setClusters(List.of(DEV_CLUSTER));
+    Subject subject = new Subject();
+    subject.setType("group");
+    subject.setProvider(Provider.LDAP);
+    subject.setValue("kafbat.group");
+    role.setSubjects(List.of(subject));
+    Permission permission = new Permission();
+    permission.setResource(resource.name());
+    permission.setActions(List.of(action));
+    permission.setValue(value);
+    role.setPermissions(List.of(permission));
+    role.validate();
+    return role;
   }
 
 }
